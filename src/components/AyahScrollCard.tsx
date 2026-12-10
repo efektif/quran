@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import type { AyahAudioState } from "../lib/audio";
 import { TAFSIR_BASE_URL } from "../lib/constants";
+import { shareAyah } from "../lib/share";
 import { useQuranStore } from "../lib/store";
 import type { Ayah, Surah } from "../lib/types";
 
@@ -37,13 +38,11 @@ export function AyahScrollCard({ surah, ayah, audioState, onPlayAudio }: AyahScr
   const enText = enTranslation ? resolveTranslation(ayah, enTranslation) : null;
 
   const handleCopy = async () => {
-    const parts = [ayah.text, idText, enText].filter(Boolean);
-    try {
-      await navigator.clipboard.writeText(parts.join("\n\n"));
+    // Web Share on mobile, clipboard (text + citation + link) otherwise.
+    const outcome = await shareAyah(surah, ayah, [idText, enText]);
+    if (outcome === "copied") {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard unavailable (permission denied); nothing to copy silently.
     }
   };
 
@@ -65,9 +64,7 @@ export function AyahScrollCard({ surah, ayah, audioState, onPlayAudio }: AyahScr
         </p>
 
         <div className="mt-6 border-t-[3px] border-double border-border pt-4">
-          {idText ? (
-            <p className="text-[1rem] leading-7 text-text">{idText}</p>
-          ) : null}
+          {idText ? <p className="text-[1rem] leading-7 text-text">{idText}</p> : null}
           {idTranslation === "id.indonesian" && idText && ayah.translationFootnotes ? (
             <p className="mt-2 border-l-2 border-gold/50 pl-3 text-xs leading-5 text-muted">
               {ayah.translationFootnotes}
@@ -106,7 +103,11 @@ export function AyahScrollCard({ surah, ayah, audioState, onPlayAudio }: AyahScr
           <BookmarkIcon filled={bookmarked} />
         </RailButton>
 
-        <RailButton onClick={handleCopy} label="Salin ayat dan terjemahan" caption={copied ? "Tersalin" : "Salin"}>
+        <RailButton
+          onClick={handleCopy}
+          label="Salin ayat dan terjemahan"
+          caption={copied ? "Tersalin" : "Salin"}
+        >
           <CopyIcon />
         </RailButton>
 

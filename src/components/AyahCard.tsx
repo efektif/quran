@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import type { AyahAudioState } from "../lib/audio";
 import { TAFSIR_BASE_URL } from "../lib/constants";
+import { shareAyah } from "../lib/share";
 import { useQuranStore } from "../lib/store";
 import type { Ayah, Surah } from "../lib/types";
 import { TRANSLATION_SOURCES } from "../data/translation-sources";
@@ -40,13 +41,11 @@ export function AyahCard({ surah, ayah, audioState, onPlayAudio }: AyahCardProps
   const enText = enTranslation ? resolveTranslation(ayah, enTranslation) : null;
 
   const handleCopy = async () => {
-    const parts = [ayah.text, idText, enText].filter(Boolean);
-    try {
-      await navigator.clipboard.writeText(parts.join("\n\n"));
+    // Web Share on mobile, clipboard (text + citation + link) otherwise.
+    const outcome = await shareAyah(surah, ayah, [idText, enText]);
+    if (outcome === "copied") {
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Clipboard unavailable (permission denied); nothing to copy silently.
     }
   };
 

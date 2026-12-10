@@ -3,8 +3,9 @@
  *
  * - Navigations: network-first, falling back to cache (and finally the home
  *   shell) so users always get fresh pages when online.
- * - /data/*.json: cache-first (content is immutable per release); the
- *   "Unduh semua data" action pre-fills quran-data-v1 with all surahs.
+ * - /data/*.json: stale-while-revalidate, so a corrected data file replaces
+ *   the cached copy on the next online visit instead of staying stale
+ *   forever; the "Unduh semua data" action pre-fills quran-data-v1.
  * - Fonts and everyayah audio: cache-first runtime caching.
  */
 const SHELL_CACHE = "quran-shell-v1";
@@ -47,6 +48,25 @@ function cacheFirst(request, cacheName) {
   });
 }
 
+/**
+ * Serve the cached copy immediately and refresh it from the network in the
+ * background. Data corrections then reach returning users on their next
+ * online visit — no cache-name bump needed. Offline, the cached copy (or a
+ * network error on a cold cache) is all there is.
+ */
+async function staleWhileRevalidate(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
+  const network = fetch(request)
+    .then(async (response) => {
+      if (response.ok) await cache.put(request, response.clone());
+      return response;
+    })
+    .catch(() => undefined);
+  if (cached) return cached;
+  return (await network) ?? Response.error();
+}
+
 async function networkFirstNavigation(request) {
   const cache = await caches.open(RUNTIME_CACHE);
   try {
@@ -73,7 +93,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (url.origin === self.location.origin && url.pathname.startsWith("/data/")) {
-    event.respondWith(cacheFirst(request, DATA_CACHE));
+    event.respondWith(staleWhileRevalidate(request, DATA_CACHE));
     return;
   }
 

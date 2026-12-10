@@ -16,7 +16,6 @@ const NAV_ITEMS = [
   { href: "/changelog/", label: "Changelog" },
 ] as const;
 
-
 export function SiteHeader() {
   const pathname = usePathname();
   const hydrated = useHasHydrated();
@@ -111,8 +110,10 @@ function SettingsMenu() {
     }
     setDownloadState("working");
     try {
+      // Cache name must match DATA_CACHE in public/sw.js.
       const cache = await caches.open("quran-data-v1");
       await cache.add("/data/juz-map.json");
+      await cache.add("/data/search-index.json");
       await Promise.all(
         Array.from({ length: 114 }, (_, index) => cache.add(`/data/surah/${index + 1}.json`)),
       );
@@ -150,8 +151,17 @@ function SettingsMenu() {
       {open ? (
         <div className="absolute right-0 z-50 mt-2 w-64 rounded-sm border-2 border-border bg-base p-3">
           <p className="label-caps mb-2">Terjemahan Indonesia</p>
-          <div className="mb-3 flex flex-col gap-1" role="radiogroup" aria-label="Terjemahan Indonesia">
-            <TranslationOption value={null} active={idTranslation === null} onSelect={setIdTranslation} label="Sembunyikan" />
+          <div
+            className="mb-3 flex flex-col gap-1"
+            role="radiogroup"
+            aria-label="Terjemahan Indonesia"
+          >
+            <TranslationOption
+              value={null}
+              active={idTranslation === null}
+              onSelect={setIdTranslation}
+              label="Sembunyikan"
+            />
             {ID_TRANSLATIONS.map((source) => (
               <TranslationOption
                 key={source.identifier}
@@ -164,8 +174,17 @@ function SettingsMenu() {
           </div>
 
           <p className="label-caps mb-2">Terjemahan Inggris</p>
-          <div className="mb-3 flex flex-col gap-1" role="radiogroup" aria-label="Terjemahan Inggris">
-            <TranslationOption value={null} active={enTranslation === null} onSelect={setEnTranslation} label="Sembunyikan" />
+          <div
+            className="mb-3 flex flex-col gap-1"
+            role="radiogroup"
+            aria-label="Terjemahan Inggris"
+          >
+            <TranslationOption
+              value={null}
+              active={enTranslation === null}
+              onSelect={setEnTranslation}
+              label="Sembunyikan"
+            />
             {EN_TRANSLATIONS.map((source) => (
               <TranslationOption
                 key={source.identifier}
@@ -190,7 +209,7 @@ function SettingsMenu() {
                 ? "Data offline tersimpan"
                 : downloadState === "error"
                   ? "Gagal — coba lagi"
-                  : "Unduh semua data (±7 MB)"}
+                  : "Unduh semua data (±16 MB)"}
           </button>
 
           <a
