@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { describe, expect, test } from "vitest";
 
+import { TRANSLATION_SOURCES } from "./translation-sources";
 import { SURAH_INDEX } from "./surah-index";
 import { normalizeArabic } from "../lib/arabic";
 import type { JuzStart, SearchIndexEntry, Surah } from "../lib/types";
@@ -13,6 +14,11 @@ async function readSurah(number: number): Promise<Surah> {
   const raw = await readFile(path.join(DATA_DIR, "surah", `${number}.json`), "utf8");
   return JSON.parse(raw) as Surah;
 }
+
+/** Editions stored per-ayah in `translations` (the two base editions have their own fields). */
+const EXTRA_EDITIONS = TRANSLATION_SOURCES.filter(
+  (s) => s.identifier !== "id.indonesian" && s.identifier !== "en.sahih",
+).map((s) => s.identifier);
 
 describe("generated Quran data", () => {
   test("surah index lists all 114 surahs in canonical order", () => {
@@ -33,6 +39,14 @@ describe("generated Quran data", () => {
         expect(ayah.text.trim().length).toBeGreaterThan(0);
         expect(ayah.translationId.trim().length).toBeGreaterThan(0);
         expect(ayah.translationEn.trim().length).toBeGreaterThan(0);
+        // Every offered edition must be present: the settings menu lists all
+        // TRANSLATION_SOURCES, and a missing field renders as silent blank text.
+        for (const edition of EXTRA_EDITIONS) {
+          expect(
+            ayah.translations?.[edition]?.trim().length,
+            `${meta.number}:${ayah.numberInSurah} ${edition}`,
+          ).toBeGreaterThan(0);
+        }
         expect(ayah.juz).toBeGreaterThanOrEqual(1);
         expect(ayah.juz).toBeLessThanOrEqual(30);
       }
