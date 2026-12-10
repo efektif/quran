@@ -83,3 +83,24 @@ describe("makeSnippet", () => {
     expect(snippet.endsWith("…")).toBe(true);
   });
 });
+
+describe("filterSearchIndex ranking", () => {
+  const rankedEntries: SearchIndexEntry[] = [
+    // First in file order, but the match is mid-word and deep in the text.
+    { s: 1, a: 1, ar: "x", id: "pbahagia sekali merasakan nikmat yang panjang ini", en: "" },
+    // Later in file order, boundary match right at the start.
+    { s: 2, a: 2, ar: "x", id: "bahagia itu sederhana", en: "" },
+    // Boundary match, but later offset than the previous entry.
+    { s: 3, a: 3, ar: "x", id: "hidup yang bahagia selalu", en: "" },
+  ];
+
+  it("word-boundary hits outrank mid-word hits regardless of file order", () => {
+    const results = filterSearchIndex(rankedEntries, "bahagia");
+    expect(results.map((r) => r.entry.s)).toEqual([2, 3, 1]);
+  });
+
+  it("applies the limit after ranking, so the best hits win the slots", () => {
+    const results = filterSearchIndex(rankedEntries, "bahagia", 2);
+    expect(results.map((r) => r.entry.s)).toEqual([2, 3]);
+  });
+});

@@ -11,10 +11,19 @@ export interface SearchResult {
 
 const ARABIC_PATTERN = /[؀-ۿ]/;
 
+/** A match at text start or right after whitespace outranks a mid-word hit. */
+function boundaryTier(text: string, offset: number): number {
+  if (offset === 0) return 0;
+  const prev = text[offset - 1];
+  return prev === " " || prev === "\t" || prev === "\n" ? 0 : 1;
+}
+
 /**
  * Substring search over the prebuilt index. Arabic queries match the
  * normalized Arabic text; Latin queries match both translations.
- * Results are ranked by match position so earlier-in-ayah hits win.
+ * Results rank by: word-boundary matches first, then earlier match offset,
+ * then index order — so the best hits win the limited slots (the full index
+ * is scanned, not just the first matches in file order).
  */
 export function filterSearchIndex(
   entries: SearchIndexEntry[],
@@ -24,30 +33,40 @@ export function filterSearchIndex(
   const trimmed = query.trim();
   if (trimmed.length < 2) return [];
 
-  const results: SearchResult[] = [];
+  const ranked: Array<{ result: SearchResult; tier: number; order: number }> = [];
+  const consider = (
+    entry: SearchIndexEntry,
+    field: SearchResult["field"],
+    text: string,
+    offset: number,
+    order: number,
+  ) => {
+    if (offset < 0) return;
+    ranked.push({ result: { entry, field, offset }, tier: boundaryTier(text, offset), order });
+  };
 
   if (ARABIC_PATTERN.test(trimmed)) {
     const normalizedQuery = normalizeArabic(trimmed);
-    for (const entry of entries) {
-      const offset = entry.ar.indexOf(normalizedQuery);
-      if (offset >= 0) results.push({ entry, field: "ar", offset });
-      if (results.length >= limit) break;
-    }
-    return results;
+    entries.forEach((entry, order) => {
+      consider(entry, "ar", entry.ar, entry.ar.indexOf(normalizedQuery), order);
+    });
+  } else {
+    const lowerQuery = trimmed.toLowerCase();
+    entries.forEach((entry, order) => {
+      const idOffset = entry.id.toLowerCase().indexOf(lowerQuery);
+      const enOffset = entry.en.toLowerCase().indexOf(lowerQuery);
+      if (idOffset >= 0 && (enOffset < 0 || idOffset <= enOffset)) {
+        consider(entry, "id", entry.id, idOffset, order);
+      } else if (enOffset >= 0) {
+        consider(entry, "en", entry.en, enOffset, order);
+      }
+    });
   }
 
-  const lowerQuery = trimmed.toLowerCase();
-  for (const entry of entries) {
-    const idOffset = entry.id.toLowerCase().indexOf(lowerQuery);
-    const enOffset = entry.en.toLowerCase().indexOf(lowerQuery);
-    if (idOffset >= 0 && (enOffset < 0 || idOffset <= enOffset)) {
-      results.push({ entry, field: "id", offset: idOffset });
-    } else if (enOffset >= 0) {
-      results.push({ entry, field: "en", offset: enOffset });
-    }
-    if (results.length >= limit) break;
-  }
-  return results;
+  return ranked
+    .sort((a, b) => a.tier - b.tier || a.result.offset - b.result.offset || a.order - b.order)
+    .slice(0, limit)
+    .map((r) => r.result);
 }
 
 /** Short excerpt around a match for result lists. */
