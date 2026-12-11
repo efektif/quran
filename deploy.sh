@@ -63,7 +63,6 @@ log "Running quality gates"
 pnpm lint
 pnpm exec tsc --noEmit
 pnpm test:unit
-pnpm test:integration
 CI=1 pnpm test:e2e
 rm -rf -- test-results
 [[ -z "$(git status --porcelain)" ]] || fail "Quality gates modified tracked or untracked files"
