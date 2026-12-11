@@ -1,0 +1,8 @@
+services:
+  web:
+    build:
+      context: .
+    image: quran:local
+    ports:
+      - "127.0.0.1:3101:80"
+    restart: unless-stopped
