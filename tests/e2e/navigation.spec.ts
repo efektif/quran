@@ -43,6 +43,18 @@ test("surah 18 reader shows bismillah and the first ayah of Al-Kahf", async ({ p
 
 test("reading a surah offers a resume card on the home page", async ({ page }) => {
   await page.goto("/surah/2/");
+  // The reader records lastViewed in a mount effect; wait for the persisted
+  // write instead of racing it with the next navigation (flaky on slow hosts).
+  await page.waitForFunction(() => {
+    try {
+      const raw = localStorage.getItem("quran-store");
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as { state?: { lastViewed?: { surahNumber?: number } } };
+      return parsed.state?.lastViewed?.surahNumber === 2;
+    } catch {
+      return false;
+    }
+  });
   await page.goto("/");
   await dismissAlKahfIfShown(page);
 
