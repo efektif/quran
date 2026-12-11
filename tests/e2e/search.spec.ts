@@ -16,10 +16,12 @@ test("search overlay opens via keyboard and navigates to a match", async ({ page
   await dialog.getByRole("combobox", { name: "Cari ayat" }).fill("Allah");
   const firstOption = dialog.getByRole("option").first();
   await expect(firstOption).toBeVisible();
-  await expect(firstOption).toContainText("Al-Faatiha 1:1");
+  // Ranked search: word-boundary matches first, then earlier offset — the
+  // Indonesian text of 2:7 starts with "allah", ahead of 1:1's mid-sentence hit.
+  await expect(firstOption).toContainText("Al-Baqara 2:7");
 
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/surah\/1\/\?ayat=1/);
+  await expect(page).toHaveURL(/\/surah\/2\/\?ayat=7/);
 });
 
 test("search matches Arabic queries against the normalized text", async ({ page }) => {
