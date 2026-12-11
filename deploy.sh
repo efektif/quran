@@ -195,7 +195,7 @@ fi
 check_200 "${SITE_URL}${bundle}"
 live_index="$(curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 30 "${SITE_URL}/?deploy=${deployed_commit}")"
 [[ "$live_index" == *"$bundle"* ]] || fail "Live HTML does not reference the deployed chunk"
-changelog_html="$(curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 30 "${SITE_URL}/changelog?deploy=${deployed_commit}")"
+changelog_html="$(curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --max-time 30 "${SITE_URL}/changelog?deploy=${deployed_commit}")"
 [[ "$changelog_html" == *'2026-07-24'* ]] || fail "Changelog release marker is missing"
 
 succeeded=1
