@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { useHasHydrated, useQuranStore } from "../lib/store";
 import type { JuzStart, SurahMeta } from "../lib/types";
@@ -23,14 +23,22 @@ export function HomeClient({ surahs, juzMap }: HomeClientProps) {
     [lastViewed, surahs],
   );
 
-  const weekAyahCount = useMemo(() => {
+  const [weekAyahCount, setWeekAyahCount] = useState(0);
+
+  // Locale-formatted date key is client-only: computing it during render
+  // would mix the server's locale/timezone with the browser's. Compute it
+  // post-hydration instead (the count is only rendered once hydrated).
+  useEffect(() => {
+    if (!hydrated) return;
     const since = new Date();
     since.setDate(since.getDate() - 6);
     const sinceKey = since.toLocaleDateString("en-CA");
-    return Object.entries(readingLog)
-      .filter(([day]) => day >= sinceKey)
-      .reduce((total, [, ayahs]) => total + ayahs.length, 0);
-  }, [readingLog]);
+    setWeekAyahCount(
+      Object.entries(readingLog)
+        .filter(([day]) => day >= sinceKey)
+        .reduce((total, [, ayahs]) => total + ayahs.length, 0),
+    );
+  }, [hydrated, readingLog]);
 
   const bookmarkedSurahs = useMemo(() => new Set(bookmarks.map((b) => b.surah)), [bookmarks]);
 

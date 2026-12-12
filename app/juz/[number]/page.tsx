@@ -29,16 +29,20 @@ export default async function JuzPage({ params }: JuzPageProps) {
   const start = juzMap[juzNumber - 1];
   const end = juzNumber < 30 ? juzMap[juzNumber] : null;
 
-  const groups: { meta: SurahMeta; ayahs: Ayah[] }[] = [];
-  for (let surahNumber = start.surahNumber; surahNumber <= 114; surahNumber += 1) {
-    const surah = await getSurah(surahNumber);
+  // Per-surah reads are independent local file reads, so fetch the juz's
+  // surah range concurrently; Promise.all preserves surah order.
+  const lastSurahNumber = end ? end.surahNumber : 114;
+  const surahNumbers = Array.from(
+    { length: lastSurahNumber - start.surahNumber + 1 },
+    (_, index) => start.surahNumber + index,
+  );
+  const surahs = await Promise.all(surahNumbers.map((surahNumber) => getSurah(surahNumber)));
+  const groups: { meta: SurahMeta; ayahs: Ayah[] }[] = surahs.flatMap((surah) => {
     const ayahs = surah.ayahs.filter((ayah) => ayah.juz === juzNumber);
-    if (ayahs.length > 0) {
-      const { ayahs: _omit, ...meta } = surah;
-      groups.push({ meta, ayahs });
-    }
-    if (end && surahNumber === end.surahNumber) break;
-  }
+    if (ayahs.length === 0) return [];
+    const { ayahs: _omit, ...meta } = surah;
+    return [{ meta, ayahs }];
+  });
 
   const totalAyahs = groups.reduce((sum, group) => sum + group.ayahs.length, 0);
 

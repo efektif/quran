@@ -34,17 +34,27 @@ export function useAudioPlayer(surahNumber: number, ayahCount: number): AudioPla
   const [state, setState] = useState<AyahAudioState>("idle");
   const [failed, setFailed] = useState(false);
   const elementRef = useRef<HTMLAudioElement | null>(null);
+  // Cleanup for the listeners registered on the current element, kept so
+  // stop()/superseding play()/unmount can remove every listener.
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  const detach = useCallback(() => {
+    cleanupRef.current?.();
+    cleanupRef.current = null;
+  }, []);
 
   const stop = useCallback(() => {
+    detach();
     elementRef.current?.pause();
     elementRef.current = null;
     setCurrentAyah(null);
     setState("idle");
-  }, []);
+  }, [detach]);
 
   const play = useCallback(
     (ayahNumber: number) => {
       if (ayahNumber < 1 || ayahNumber > ayahCount) return;
+      detach();
       elementRef.current?.pause();
 
       const audio = new Audio(buildAyahAudioUrl(surahNumber, ayahNumber));
@@ -53,26 +63,40 @@ export function useAudioPlayer(surahNumber: number, ayahCount: number): AudioPla
       setState("loading");
       setFailed(false);
 
-      audio.addEventListener("playing", () => setState("playing"));
-      audio.addEventListener("error", () => {
+      const onPlaying = () => setState("playing");
+      const onError = () => {
+        detach();
         setState("idle");
         setFailed(true);
-      });
-      audio.addEventListener("ended", () => {
+      };
+      const onEnded = () => {
         setState("idle");
         if (useQuranStore.getState().audioAutoAdvance && ayahNumber < ayahCount) {
           play(ayahNumber + 1);
         } else {
+          detach();
           setCurrentAyah(null);
         }
-      });
+      };
+      const cleanup = () => {
+        audio.removeEventListener("playing", onPlaying);
+        audio.removeEventListener("error", onError);
+        audio.removeEventListener("ended", onEnded);
+      };
+      audio.addEventListener("playing", onPlaying);
+      audio.addEventListener("error", onError);
+      audio.addEventListener("ended", onEnded);
+      cleanupRef.current = cleanup;
 
       void audio.play().catch(() => {
+        // Superseded by a newer play()/stop(): don't clobber its state.
+        if (elementRef.current !== audio) return;
+        detach();
         setState("idle");
         setFailed(true);
       });
     },
-    [surahNumber, ayahCount],
+    [surahNumber, ayahCount, detach],
   );
 
   const toggle = useCallback(

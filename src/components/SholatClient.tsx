@@ -17,6 +17,13 @@ import {
 } from "../lib/sholat";
 import { useHasHydrated, useQuranStore, type SholatLocation } from "../lib/store";
 
+/** Month + year heading for the monthly table (e.g. "Januari 2026"). */
+const MONTH_YEAR_FORMATTER = new Intl.DateTimeFormat("id-ID", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 function shiftDayKey(dayKey: string, offsetDays: number): string {
   const [year, month, day] = dayKey.split("-").map(Number);
   const shifted = new Date(Date.UTC(year, month - 1, day + offsetDays));
@@ -232,11 +239,9 @@ export function SholatClient() {
                   ‹
                 </button>
                 <p className="text-sm font-bold text-text">
-                  {new Intl.DateTimeFormat("id-ID", {
-                    month: "long",
-                    year: "numeric",
-                    timeZone: "UTC",
-                  }).format(new Date(Date.UTC(monthParts.year, monthParts.month - 1, 1)))}
+                  {MONTH_YEAR_FORMATTER.format(
+                    new Date(Date.UTC(monthParts.year, monthParts.month - 1, 1)),
+                  )}
                 </p>
                 <button
                   type="button"
@@ -289,6 +294,31 @@ export function SholatClient() {
   );
 }
 
+/**
+ * Resolve the device location (event-handler only, never during render).
+ * Lives outside the component so no browser global is read while React
+ * renders on the server; the typeof guard covers non-browser runtimes.
+ */
+function requestGeolocation(onSuccess: (location: SholatLocation) => void, onError: () => void) {
+  if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+    onError();
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      onSuccess({
+        label: "Lokasi saya",
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        timezone,
+      });
+    },
+    onError,
+    { timeout: 10_000 },
+  );
+}
+
 function formatDateLong(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat("id-ID", {
     weekday: "long",
@@ -336,26 +366,14 @@ function LocationPicker() {
   );
 
   const useGeolocation = () => {
-    if (!("geolocation" in navigator)) {
-      setGeoState("error");
-      return;
-    }
     setGeoState("working");
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-        const next: SholatLocation = {
-          label: "Lokasi saya",
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          timezone,
-        };
+    requestGeolocation(
+      (next) => {
         setLocation(next);
         setGeoState("idle");
         setOpen(false);
       },
       () => setGeoState("error"),
-      { timeout: 10_000 },
     );
   };
 
@@ -415,7 +433,8 @@ function LocationPicker() {
                 >
                   <span className="text-sm font-medium text-text">{city.name}</span>
                   <span className="text-xs text-muted">
-                    {city.province} · {city.timezone.split("/")[1].replace("_", " ")}
+                    {city.province} ·{" "}
+                    {city.timezone.split("/")[1]?.replace("_", " ") ?? city.timezone}
                   </span>
                 </button>
               </li>

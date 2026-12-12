@@ -15,6 +15,7 @@
     "test:e2e": "playwright test",
     "data:fetch": "tsx scripts/fetch-quran-data.ts",
     "test": "pnpm test:unit",
+    "doctor": "npx -y react-doctor@latest",
     "typecheck": "tsc --noEmit",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "verify:full": "pnpm verify && pnpm test:e2e"

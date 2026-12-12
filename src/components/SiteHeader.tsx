@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { ABOUT_URL } from "../lib/constants";
 import { useHasHydrated, useQuranStore } from "../lib/store";
 import { ID_TRANSLATIONS, EN_TRANSLATIONS } from "../data/translation-sources";
-import { openSearchOverlay } from "./SearchOverlay";
+import { openSearchOverlay } from "../lib/openSearchOverlay";
 
 const NAV_ITEMS = [
   { href: "/", label: "Surah" },

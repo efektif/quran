@@ -74,65 +74,122 @@ export function AyahCard({ surah, ayah, audioState, onPlayAudio }: AyahCardProps
         </span>
       </p>
 
-      <div className="mt-5 border-t-[3px] border-double border-border pt-4">
-        {idText ? (
-          <div className={enText ? "mb-4" : undefined}>
-            <p className="label-caps mb-1.5">{translationLabel(idTranslation!)}</p>
-            <p className="text-base leading-7 text-text">{idText}</p>
-            {idTranslation === "id.indonesian" && ayah.translationFootnotes ? (
-              <p className="mt-2 border-l-2 border-gold/50 pl-3 text-xs leading-5 text-muted">
-                {ayah.translationFootnotes}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
+      <TranslationBlocks
+        idText={idText}
+        idTranslation={idTranslation}
+        enText={enText}
+        enTranslation={enTranslation}
+        footnotes={idTranslation === "id.indonesian" ? ayah.translationFootnotes : undefined}
+      />
 
-        {enText ? (
-          <div>
-            <p className="label-caps mb-1.5">{translationLabel(enTranslation!)}</p>
-            <p className="text-base leading-7 text-text italic">{enText}</p>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-        <ActionButton
-          onClick={onPlayAudio}
-          active={audioState !== "idle"}
-          label={
-            audioState === "loading"
-              ? `Memuat audio ayat ${ayah.numberInSurah}`
-              : audioState === "playing"
-                ? `Hentikan audio ayat ${ayah.numberInSurah}`
-                : `Putar audio ayat ${ayah.numberInSurah}`
-          }
-        >
-          {audioState === "playing" ? "Berhenti" : audioState === "loading" ? "Memuat…" : "Dengar"}
-        </ActionButton>
-
-        <ActionButton
-          onClick={() => toggleBookmark(surah.number, ayah.numberInSurah)}
-          active={bookmarked}
-          label={bookmarked ? "Hapus bookmark ayat ini" : "Bookmark ayat ini"}
-        >
-          {bookmarked ? "Tersimpan" : "Bookmark"}
-        </ActionButton>
-
-        <ActionButton onClick={handleCopy} label="Salin ayat dan terjemahan">
-          {copied ? "Tersalin" : "Salin"}
-        </ActionButton>
-
-        <a
-          href={`${TAFSIR_BASE_URL}/${surah.number}/${ayah.numberInSurah}`}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`Baca tafsir ${surah.englishName} ayat ${ayah.numberInSurah} di quran.com`}
-          className="motion-fade rounded-sm border border-border px-3 py-1.5 text-xs font-semibold text-muted hover:border-primary hover:text-text"
-        >
-          Tafsir ↗
-        </a>
-      </div>
+      <AyahActions
+        surah={surah}
+        ayah={ayah}
+        audioState={audioState}
+        bookmarked={bookmarked}
+        copied={copied}
+        onPlayAudio={onPlayAudio}
+        onToggleBookmark={() => toggleBookmark(surah.number, ayah.numberInSurah)}
+        onCopy={handleCopy}
+      />
     </article>
+  );
+}
+
+function TranslationBlocks({
+  idText,
+  idTranslation,
+  enText,
+  enTranslation,
+  footnotes,
+}: {
+  idText: string | null;
+  idTranslation: string | null;
+  enText: string | null;
+  enTranslation: string | null;
+  footnotes?: string;
+}) {
+  return (
+    <div className="mt-5 border-t-[3px] border-double border-border pt-4">
+      {idText ? (
+        <div className={enText ? "mb-4" : undefined}>
+          <p className="label-caps mb-1.5">{translationLabel(idTranslation!)}</p>
+          <p className="text-base leading-7 text-text">{idText}</p>
+          {footnotes ? (
+            <p className="mt-2 border-l-2 border-gold/50 pl-3 text-xs leading-5 text-muted">
+              {footnotes}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {enText ? (
+        <div>
+          <p className="label-caps mb-1.5">{translationLabel(enTranslation!)}</p>
+          <p className="text-base leading-7 text-text italic">{enText}</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AyahActions({
+  surah,
+  ayah,
+  audioState,
+  bookmarked,
+  copied,
+  onPlayAudio,
+  onToggleBookmark,
+  onCopy,
+}: {
+  surah: Surah;
+  ayah: Ayah;
+  audioState: AyahAudioState;
+  bookmarked: boolean;
+  copied: boolean;
+  onPlayAudio: () => void;
+  onToggleBookmark: () => void;
+  onCopy: () => void;
+}) {
+  return (
+    <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border pt-4">
+      <ActionButton
+        onClick={onPlayAudio}
+        active={audioState !== "idle"}
+        label={
+          audioState === "loading"
+            ? `Memuat audio ayat ${ayah.numberInSurah}`
+            : audioState === "playing"
+              ? `Hentikan audio ayat ${ayah.numberInSurah}`
+              : `Putar audio ayat ${ayah.numberInSurah}`
+        }
+      >
+        {audioState === "playing" ? "Berhenti" : audioState === "loading" ? "Memuat…" : "Dengar"}
+      </ActionButton>
+
+      <ActionButton
+        onClick={onToggleBookmark}
+        active={bookmarked}
+        label={bookmarked ? "Hapus bookmark ayat ini" : "Bookmark ayat ini"}
+      >
+        {bookmarked ? "Tersimpan" : "Bookmark"}
+      </ActionButton>
+
+      <ActionButton onClick={onCopy} label="Salin ayat dan terjemahan">
+        {copied ? "Tersalin" : "Salin"}
+      </ActionButton>
+
+      <a
+        href={`${TAFSIR_BASE_URL}/${surah.number}/${ayah.numberInSurah}`}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={`Baca tafsir ${surah.englishName} ayat ${ayah.numberInSurah} di quran.com`}
+        className="motion-fade rounded-sm border border-border px-3 py-1.5 text-xs font-semibold text-muted hover:border-primary hover:text-text"
+      >
+        Tafsir ↗
+      </a>
+    </div>
   );
 }
 

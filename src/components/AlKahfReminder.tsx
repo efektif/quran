@@ -59,17 +59,20 @@ export function AlKahfReminder() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-6"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="alkahf-title"
-      onClick={dismiss}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-6">
+      <button
+        type="button"
+        aria-label="Tutup pengingat"
+        tabIndex={-1}
+        onClick={dismiss}
+        className="absolute inset-0 bg-black/60"
+      />
       <div
         ref={dialogRef}
-        className="w-full max-w-md rounded-sm border-[3px] border-double border-gold/70 bg-base p-5"
-        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="alkahf-title"
+        className="relative w-full max-w-md rounded-sm border-[3px] border-double border-gold/70 bg-base p-5"
       >
         <p className="label-caps text-primary">Malam Jumat / Jumat</p>
         <h2 id="alkahf-title" className="mt-2 font-display text-xl font-bold text-text">

@@ -54,7 +54,8 @@
   --color-gold: var(--gold);
   --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-display: Georgia, "Times New Roman", serif;
-  --font-arabic: "Amiri Quran", "Scheherazade New", "Traditional Arabic", serif;
+  --font-arabic:
+    var(--font-amiri-quran), "Amiri Quran", "Scheherazade New", "Traditional Arabic", serif;
 }
 
 html {
@@ -93,7 +94,8 @@ body {
 }
 
 .font-arabic {
-  font-family: var(--font-arabic);
+  font-family:
+    var(--font-amiri-quran), "Amiri Quran", "Scheherazade New", "Traditional Arabic", serif;
 }
 
 /* Scroll mode pages scroll long translations internally; hide that bar too. */

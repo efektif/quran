@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Amiri_Quran } from "next/font/google";
 import type { ReactNode } from "react";
 
 import { SearchOverlay } from "../src/components/SearchOverlay";
@@ -8,6 +9,19 @@ import { StoreHydrator } from "../src/components/StoreHydrator";
 import { SITE_URL } from "../src/lib/site";
 
 import "./globals.css";
+
+/**
+ * Amiri Quran self-hosted via next/font (downloaded at build time, served
+ * from our own origin): no runtime request to Google Fonts, so it stays
+ * private and works offline in the PWA. Exposed as --font-amiri-quran for
+ * the `font-arabic` theme token in globals.css.
+ */
+const amiriQuran = Amiri_Quran({
+  weight: "400",
+  subsets: ["arabic", "latin"],
+  variable: "--font-amiri-quran",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -47,15 +61,9 @@ const themeBootstrap = `(function(){try{var s=JSON.parse(localStorage.getItem("q
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="id" data-theme="light" suppressHydrationWarning>
+    <html lang="id" data-theme="light" suppressHydrationWarning className={amiriQuran.variable}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Amiri+Quran&display=swap"
-          rel="stylesheet"
-        />
       </head>
       <body className="min-h-dvh bg-canvas text-text">
         <StoreHydrator />

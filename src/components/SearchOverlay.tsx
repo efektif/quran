@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { SURAH_INDEX } from "../data/surah-index";
+import { SEARCH_OPEN_EVENT } from "../lib/openSearchOverlay";
 import { filterSearchIndex, makeSnippet, type SearchResult } from "../lib/search";
 import type { SearchIndexEntry } from "../lib/types";
 
@@ -17,6 +18,7 @@ export function SearchOverlay() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
   const openOverlay = useCallback(() => setOpen(true), []);
@@ -41,8 +43,8 @@ export function SearchOverlay() {
 
   useEffect(() => {
     const handler = () => openOverlay();
-    window.addEventListener("quran:open-search", handler);
-    return () => window.removeEventListener("quran:open-search", handler);
+    window.addEventListener(SEARCH_OPEN_EVENT, handler);
+    return () => window.removeEventListener(SEARCH_OPEN_EVENT, handler);
   }, [openOverlay]);
 
   useEffect(() => {
@@ -50,19 +52,57 @@ export function SearchOverlay() {
     setQuery("");
     setResults([]);
     setActiveIndex(0);
-    requestAnimationFrame(() => inputRef.current?.focus());
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
     // Every open path (Ctrl+K, "/", header button) lands here, so the lazy
-    // index fetch lives in this effect rather than in one trigger.
-    if (!indexCache) {
-      setLoading(true);
-      fetch("/data/search-index.json")
-        .then((res) => res.json())
-        .then((data: SearchIndexEntry[]) => {
-          indexCache = data;
-          setLoading(false);
-        })
-        .catch(() => setLoading(false));
+    // index fetch lives in this effect rather than in one trigger. No
+    // react-query in this app, so the fetch stays here — but guarded by an
+    // AbortController (aborted on close/unmount) and an `res.ok` check.
+    if (indexCache) {
+      return () => cancelAnimationFrame(frame);
     }
+    const controller = new AbortController();
+    setLoading(true);
+    fetch("/data/search-index.json", { signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`search index request failed: ${res.status}`);
+        return res.json();
+      })
+      .then((data: SearchIndexEntry[]) => {
+        indexCache = data;
+        setLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setLoading(false);
+      });
+    return () => {
+      cancelAnimationFrame(frame);
+      controller.abort();
+    };
+  }, [open]);
+
+  // Keep Tab inside the panel (same trap pattern as AlKahfReminder): wrap
+  // from the last focusable (input/results) back to the first.
+  useEffect(() => {
+    if (!open) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>("input, button"));
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
   // Depends on `loading` too: the query can arrive while the index fetch is
@@ -97,16 +137,20 @@ export function SearchOverlay() {
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-24"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Pencarian ayat"
-      onClick={() => setOpen(false)}
-    >
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-24">
+      <button
+        type="button"
+        aria-label="Tutup pencarian"
+        tabIndex={-1}
+        onClick={() => setOpen(false)}
+        className="absolute inset-0 bg-black/60"
+      />
       <div
-        className="w-full max-w-xl overflow-hidden rounded-sm border-2 border-border bg-base"
-        onClick={(event) => event.stopPropagation()}
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Pencarian ayat"
+        className="relative w-full max-w-xl overflow-hidden rounded-sm border-2 border-border bg-base"
       >
         <div className="flex items-center gap-2 border-b border-border px-4">
           <svg
@@ -187,9 +231,4 @@ export function SearchOverlay() {
       </div>
     </div>
   );
-}
-
-/** Imperative trigger so any button can open the overlay. */
-export function openSearchOverlay(): void {
-  window.dispatchEvent(new Event("quran:open-search"));
 }
