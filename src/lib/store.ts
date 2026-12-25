@@ -1,7 +1,9 @@
 "use client";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+
+import { safeLocalStorage, sanitizePersistedState } from "./persistedState";
 
 export type Theme = "dark" | "light";
 export type ReadingMode = "pager" | "mushaf";
@@ -63,6 +65,10 @@ interface QuranState {
 
   audioAutoAdvance: boolean;
   setAudioAutoAdvance: (value: boolean) => void;
+
+  /** Single-key shortcuts ("/", J, K); can be turned off (WCAG 2.1.4). */
+  keyboardShortcuts: boolean;
+  setKeyboardShortcuts: (value: boolean) => void;
 }
 
 export const STORE_STORAGE_KEY = "quran-store";
@@ -127,12 +133,19 @@ export const useQuranStore = create<QuranState>()(
 
       audioAutoAdvance: true,
       setAudioAutoAdvance: (audioAutoAdvance) => set({ audioAutoAdvance }),
+
+      keyboardShortcuts: true,
+      setKeyboardShortcuts: (keyboardShortcuts) => set({ keyboardShortcuts }),
     }),
     {
       name: STORE_STORAGE_KEY,
       // Static export: markup is pre-rendered, so localStorage must not be
       // read during SSR. Components gate on useHasHydrated() below.
       skipHydration: true,
+      storage: createJSONStorage(() => safeLocalStorage),
+      // localStorage is user-editable and may predate the current shape: only
+      // values that validate override the defaults.
+      merge: (persisted, current) => ({ ...current, ...sanitizePersistedState(persisted) }),
     },
   ),
 );

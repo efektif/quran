@@ -6,11 +6,15 @@
  * - /data/*.json: stale-while-revalidate, so a corrected data file replaces
  *   the cached copy on the next online visit instead of staying stale
  *   forever; the "Unduh semua data" action pre-fills quran-data-v1.
- * - Fonts and everyayah audio: cache-first runtime caching.
+ * - /_next/static/*: cache-first (content-hashed, never changes).
+ * - Other same-origin files (route payloads, icons): stale-while-revalidate,
+ *   so a deploy never leaves them stale for good.
+ * - Third-party requests (everyayah audio) go straight to the network: they
+ *   are opaque range requests the cache could never store.
  */
 const SHELL_CACHE = "quran-shell-v1";
 const DATA_CACHE = "quran-data-v1";
-const RUNTIME_CACHE = "quran-runtime-v1";
+const RUNTIME_CACHE = "quran-runtime-v2";
 
 const SHELL_URLS = ["/", "/index.html", "/manifest.webmanifest", "/icons/icon-1024.png"];
 
@@ -97,16 +101,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (
-    url.hostname === "fonts.googleapis.com" ||
-    url.hostname === "fonts.gstatic.com" ||
-    url.hostname === "everyayah.com"
-  ) {
+  if (url.origin !== self.location.origin) return;
+
+  if (url.pathname.startsWith("/_next/static/")) {
     event.respondWith(cacheFirst(request, RUNTIME_CACHE));
     return;
   }
 
-  if (url.origin === self.location.origin) {
-    event.respondWith(cacheFirst(request, RUNTIME_CACHE));
-  }
+  event.respondWith(staleWhileRevalidate(request, RUNTIME_CACHE));
 });
