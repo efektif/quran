@@ -1,11 +1,10 @@
 "use client";
 
-import type { AyahAudioState } from "../lib/audio";
+import { audioCaption, audioLabel, type AyahAudioState } from "../lib/audio";
 import { toArabicIndic, translationLabel } from "../lib/ayahDisplay";
 import { TAFSIR_BASE_URL } from "../lib/constants";
 import type { Ayah, Surah } from "../lib/types";
 import { useAyahActions } from "../lib/useAyahActions";
-import { audioCaption, audioLabel } from "./AyahToolbar";
 
 interface AyahCardProps {
   surah: Surah;

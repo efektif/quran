@@ -179,7 +179,7 @@ function SettingsMenu() {
               disabled={downloadState === "working"}
               className="motion-fade min-h-11 w-full rounded-sm border border-border px-3 text-left text-sm font-medium hover:border-primary disabled:opacity-60"
             >
-              <span role="status">
+              <span aria-live="polite">
                 {downloadState === "working"
                   ? "Mengunduh 114 surah…"
                   : downloadState === "done"

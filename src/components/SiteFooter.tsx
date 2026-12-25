@@ -1,14 +1,35 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 
 import { SUPPORT_PITI_URL, SUPPORT_TELEGRAM_URL } from "../lib/support";
+
+/**
+ * A click on the backdrop targets the dialog element itself. Pointer-only extra:
+ * the native dialog already closes on Escape and has a "Tutup" button.
+ */
+function closeOnBackdropClick(dialog: HTMLDialogElement | null) {
+  if (!dialog) return;
+  const onClick = (event: MouseEvent) => {
+    if (event.target === dialog) dialog.close();
+  };
+  dialog.addEventListener("click", onClick);
+  return () => dialog.removeEventListener("click", onClick);
+}
 
 /** Quiet footer for the non-reading pages; never rendered next to ayat. */
 export function SiteFooter() {
   const pathname = usePathname();
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const attachDialog = useCallback((dialog: HTMLDialogElement | null) => {
+    dialogRef.current = dialog;
+    const detach = closeOnBackdropClick(dialog);
+    return () => {
+      detach?.();
+      dialogRef.current = null;
+    };
+  }, []);
 
   if (pathname.startsWith("/surah/") || pathname.startsWith("/juz/")) return null;
 
@@ -29,12 +50,8 @@ export function SiteFooter() {
       </div>
 
       <dialog
-        ref={dialogRef}
+        ref={attachDialog}
         aria-labelledby="support-title"
-        // A click on the backdrop targets the dialog element itself.
-        onClick={(event) => {
-          if (event.target === event.currentTarget) close();
-        }}
         className="mx-auto mt-auto mb-0 w-full max-w-md rounded-t-sm border border-border bg-base p-0 text-text sm:mb-auto sm:rounded-sm"
       >
         <div className="p-5">

@@ -16,6 +16,17 @@ export function buildAyahAudioUrl(surahNumber: number, ayahNumber: number): stri
   return `https://everyayah.com/data/Alafasy_128kbps/${s}${a}.mp3`;
 }
 
+export function audioCaption(state: AyahAudioState): string {
+  return state === "playing" ? "Berhenti" : state === "loading" ? "Memuat…" : "Dengar";
+}
+
+/** Accessible name; starts with the visible caption only where the two differ in wording. */
+export function audioLabel(state: AyahAudioState, ayahNumber: number): string {
+  if (state === "playing") return `Berhenti memutar audio ayat ${ayahNumber}`;
+  if (state === "loading") return `Memuat… audio ayat ${ayahNumber}`;
+  return `Dengar: Putar audio ayat ${ayahNumber}`;
+}
+
 export interface AudioPlayer {
   currentAyah: number | null;
   state: AyahAudioState;

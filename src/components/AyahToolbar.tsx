@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-import type { AyahAudioState } from "../lib/audio";
+import { audioCaption, audioLabel, type AyahAudioState } from "../lib/audio";
 import { TAFSIR_BASE_URL } from "../lib/constants";
 import type { Ayah, Surah } from "../lib/types";
 import { useAyahActions } from "../lib/useAyahActions";
@@ -13,17 +13,6 @@ interface AyahToolbarProps {
   ayah: Ayah;
   audioState: AyahAudioState;
   onPlayAudio: () => void;
-}
-
-export function audioCaption(state: AyahAudioState): string {
-  return state === "playing" ? "Berhenti" : state === "loading" ? "Memuat…" : "Dengar";
-}
-
-/** Accessible name; starts with the visible caption only where the two differ in wording. */
-export function audioLabel(state: AyahAudioState, ayahNumber: number): string {
-  if (state === "playing") return `Berhenti memutar audio ayat ${ayahNumber}`;
-  if (state === "loading") return `Memuat… audio ayat ${ayahNumber}`;
-  return `Dengar: Putar audio ayat ${ayahNumber}`;
 }
 
 /** Progress and actions for the ayah in focus; one bar for the whole Scroll feed. */
