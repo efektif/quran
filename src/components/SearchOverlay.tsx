@@ -1,12 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { SURAH_INDEX } from "../data/surah-index";
 import { SEARCH_OPEN_EVENT } from "../lib/openSearchOverlay";
-import { filterSearchIndex, makeSnippet, type SearchResult } from "../lib/search";
+import { shouldIgnoreShortcut } from "../lib/shortcuts";
+import { useQuranStore } from "../lib/store";
+import { filterSearchIndex, makeSnippet, matchSurahs, type SearchResult } from "../lib/search";
 import type { SearchIndexEntry } from "../lib/types";
+import { SearchIcon } from "./icons";
 
 // Fetched once per session; the index is ~3MB so it only loads on demand.
 let indexCache: SearchIndexEntry[] | null = null;
@@ -16,21 +19,26 @@ export function SearchOverlay() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  // Bumped by "Coba lagi" to re-run the index fetch.
+  const [attempt, setAttempt] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const router = useRouter();
 
   const openOverlay = useCallback(() => setOpen(true), []);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      const tag = (event.target as HTMLElement | null)?.tagName;
-      const typing = tag === "INPUT" || tag === "TEXTAREA";
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setOpen((value) => !value);
-      } else if (event.key === "/" && !typing) {
+      } else if (
+        event.key === "/" &&
+        useQuranStore.getState().keyboardShortcuts &&
+        !shouldIgnoreShortcut(event)
+      ) {
         event.preventDefault();
         openOverlay();
       } else if (event.key === "Escape") {
@@ -52,16 +60,24 @@ export function SearchOverlay() {
     setQuery("");
     setResults([]);
     setActiveIndex(0);
-    const frame = requestAnimationFrame(() => inputRef.current?.focus());
-    // Every open path (Ctrl+K, "/", header button) lands here, so the lazy
-    // index fetch lives in this effect rather than in one trigger. No
-    // react-query in this app, so the fetch stays here — but guarded by an
-    // AbortController (aborted on close/unmount) and an `res.ok` check.
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
+    // Synchronous, so characters typed right after "/" are not lost.
+    inputRef.current?.focus();
+    return () => {
+      returnFocusRef.current?.focus({ preventScroll: true });
+    };
+  }, [open]);
+
+  // Every open path (Ctrl+K, "/", header button) lands here, so the lazy index
+  // fetch lives in this effect; it aborts on close/unmount.
+  useEffect(() => {
+    if (!open) return;
     if (indexCache) {
-      return () => cancelAnimationFrame(frame);
+      setStatus("ready");
+      return;
     }
     const controller = new AbortController();
-    setLoading(true);
+    setStatus("loading");
     fetch("/data/search-index.json", { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`search index request failed: ${res.status}`);
@@ -69,27 +85,25 @@ export function SearchOverlay() {
       })
       .then((data: SearchIndexEntry[]) => {
         indexCache = data;
-        setLoading(false);
+        setStatus("ready");
       })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-        setLoading(false);
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus("error");
       });
-    return () => {
-      cancelAnimationFrame(frame);
-      controller.abort();
-    };
-  }, [open]);
+    return () => controller.abort();
+  }, [open, attempt]);
 
-  // Keep Tab inside the panel (same trap pattern as AlKahfReminder): wrap
-  // from the last focusable (input/results) back to the first.
+  // Keep Tab inside the panel: wrap from the last
+  // focusable back to the first. Options are reached with the arrow keys.
   useEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
     if (!panel) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
-      const focusable = Array.from(panel.querySelectorAll<HTMLElement>("input, button"));
+      const focusable = Array.from(
+        panel.querySelectorAll<HTMLElement>("input, button:not([tabindex='-1'])"),
+      );
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       if (!first || !last) return;
@@ -105,39 +119,64 @@ export function SearchOverlay() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [open]);
 
-  // Depends on `loading` too: the query can arrive while the index fetch is
-  // still in flight, and only the loading flip makes the index available.
+  // Depends on `status` too: the query can arrive while the index fetch is
+  // still in flight, and only the "ready" flip makes the index available.
   useEffect(() => {
-    if (!indexCache) return;
-    const next = filterSearchIndex(indexCache, query);
-    setResults(next);
     setActiveIndex(0);
-  }, [query, loading]);
+    setResults(indexCache ? filterSearchIndex(indexCache, query) : []);
+  }, [query, status]);
+
+  const trimmed = query.trim();
+  const surahMatches = useMemo(() => matchSurahs(SURAH_INDEX, query), [query]);
+  const optionHrefs = [
+    ...surahMatches.map(({ meta, ayah }) => surahHref(meta.number, ayah)),
+    ...results.map(({ entry }) => surahHref(entry.s, entry.a)),
+  ];
 
   const goTo = useCallback(
-    (result: SearchResult) => {
+    (href: string) => {
+      // The page changes: focus must not return to the trigger afterwards.
+      returnFocusRef.current = null;
       setOpen(false);
-      router.push(`/surah/${result.entry.s}/?ayat=${result.entry.a}`);
+      router.push(href);
     },
     [router],
   );
 
+  const moveTo = (index: number) => {
+    setActiveIndex(index);
+    document.getElementById(`search-option-${index}`)?.scrollIntoView({ block: "nearest" });
+  };
+
   const handleInputKey = (event: React.KeyboardEvent) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveIndex((value) => Math.min(value + 1, results.length - 1));
+      moveTo(Math.max(0, Math.min(activeIndex + 1, optionHrefs.length - 1)));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((value) => Math.max(value - 1, 0));
-    } else if (event.key === "Enter" && results[activeIndex]) {
-      goTo(results[activeIndex]);
+      moveTo(Math.max(activeIndex - 1, 0));
+    } else if (event.key === "Enter" && optionHrefs[activeIndex]) {
+      goTo(optionHrefs[activeIndex]);
     }
   };
+
+  const optionProps = (index: number) => ({
+    id: `search-option-${index}`,
+    type: "button" as const,
+    role: "option" as const,
+    tabIndex: -1,
+    "aria-selected": index === activeIndex,
+    onClick: () => goTo(optionHrefs[index]),
+    onMouseEnter: () => setActiveIndex(index),
+    className: `block min-h-11 w-full px-4 py-3 text-left ${
+      index === activeIndex ? "bg-primary-soft" : ""
+    }`,
+  });
 
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-24">
+    <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-3 sm:px-4 sm:pt-24">
       <button
         type="button"
         aria-label="Tutup pencarian"
@@ -153,47 +192,91 @@ export function SearchOverlay() {
         className="relative w-full max-w-xl overflow-hidden rounded-sm border-2 border-border bg-base"
       >
         <div className="flex items-center gap-2 border-b border-border px-4">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            className="shrink-0 text-muted"
-            aria-hidden
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-3.5-3.5" />
-          </svg>
+          <span className="shrink-0 text-muted">
+            <SearchIcon />
+          </span>
           <input
             ref={inputRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={handleInputKey}
-            placeholder="Cari ayat (Indonesia, English, atau Arab)…"
+            placeholder="Surah, 2:255, atau kata…"
+            autoComplete="off"
+            enterKeyHint="search"
             aria-label="Cari ayat"
-            aria-expanded={results.length > 0}
+            aria-expanded={optionHrefs.length > 0}
+            aria-autocomplete="list"
+            aria-activedescendant={
+              optionHrefs.length > 0 ? `search-option-${activeIndex}` : undefined
+            }
             aria-controls="search-results"
             role="combobox"
-            className="h-12 w-full bg-transparent text-sm text-text outline-none placeholder:text-muted"
+            className="h-12 w-full bg-transparent text-base text-text outline-none placeholder:text-muted"
           />
-          <kbd className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted">
-            Esc
-          </kbd>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="motion-fade -mr-2 min-h-11 shrink-0 rounded-sm px-2 text-sm font-medium text-muted hover:text-text"
+          >
+            Tutup
+          </button>
         </div>
 
-        <div id="search-results" role="listbox" className="max-h-80 overflow-y-auto">
-          {loading ? (
-            <p className="p-4 text-sm text-muted" role="status">
-              Memuat indeks pencarian…
+        <div role="status">
+          {status === "loading" && trimmed.length >= 2 ? (
+            <p className="p-4 text-sm text-muted">Memuat indeks pencarian…</p>
+          ) : null}
+          {status === "ready" && trimmed.length >= 2 ? (
+            optionHrefs.length === 0 ? (
+              <p className="p-4 text-sm text-muted">Tidak ada hasil untuk “{trimmed}”.</p>
+            ) : (
+              <span className="sr-only">{optionHrefs.length} hasil</span>
+            )
+          ) : null}
+          {optionHrefs.length === 0 && trimmed.length < 2 && status !== "error" ? (
+            <p className="p-4 text-sm text-muted">
+              Cari dalam bahasa Indonesia, Inggris, atau Arab. Minimal 2 huruf.
             </p>
           ) : null}
-
-          {!loading && query.trim().length >= 2 && results.length === 0 ? (
-            <p className="p-4 text-sm text-muted">Tidak ada hasil untuk “{query}”.</p>
+          {status === "error" ? (
+            <div className="flex items-center justify-between gap-3 p-4">
+              <p className="text-sm text-danger">
+                Pencarian teks gagal dimuat. Periksa koneksi internet.
+              </p>
+              <button
+                type="button"
+                onClick={() => setAttempt((value) => value + 1)}
+                className="motion-fade min-h-11 shrink-0 rounded-sm border border-border px-3 text-sm font-semibold text-text hover:border-primary"
+              >
+                Coba lagi
+              </button>
+            </div>
           ) : null}
+        </div>
+
+        <div
+          id="search-results"
+          role="listbox"
+          aria-label="Hasil pencarian"
+          className="max-h-[60dvh] overflow-y-auto overscroll-contain"
+        >
+          {surahMatches.map(({ meta, ayah }, index) => (
+            <button key={`surah-${meta.number}`} {...optionProps(index)}>
+              <span className="flex items-center justify-between gap-3">
+                <span>
+                  <span className="block font-display text-base font-bold text-text">
+                    {meta.number}. {meta.englishName}
+                  </span>
+                  <span className="block text-xs text-muted">
+                    {ayah === null ? `${meta.numberOfAyahs} ayat` : `Buka ayat ${ayah}`}
+                  </span>
+                </span>
+                <span lang="ar" dir="rtl" className="shrink-0 font-arabic text-xl text-primary">
+                  {meta.name}
+                </span>
+              </span>
+            </button>
+          ))}
 
           {results.map((result, index) => {
             const meta = SURAH_INDEX[result.entry.s - 1];
@@ -206,14 +289,7 @@ export function SearchOverlay() {
             return (
               <button
                 key={`${result.entry.s}:${result.entry.a}`}
-                type="button"
-                role="option"
-                aria-selected={index === activeIndex}
-                onClick={() => goTo(result)}
-                onMouseEnter={() => setActiveIndex(index)}
-                className={`motion-fade block w-full px-4 py-3 text-left ${
-                  index === activeIndex ? "bg-primary-soft" : ""
-                }`}
+                {...optionProps(surahMatches.length + index)}
               >
                 <span className="mb-0.5 block text-xs font-bold text-primary">
                   {meta?.englishName} {result.entry.s}:{result.entry.a}
@@ -231,4 +307,8 @@ export function SearchOverlay() {
       </div>
     </div>
   );
+}
+
+function surahHref(surah: number, ayah: number | null): string {
+  return ayah === null ? `/surah/${surah}/` : `/surah/${surah}/?ayat=${ayah}`;
 }

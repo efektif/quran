@@ -1,13 +1,11 @@
 "use client";
 
-import { useState } from "react";
-
 import type { AyahAudioState } from "../lib/audio";
+import { toArabicIndic, translationLabel } from "../lib/ayahDisplay";
 import { TAFSIR_BASE_URL } from "../lib/constants";
-import { shareAyah } from "../lib/share";
-import { useQuranStore } from "../lib/store";
 import type { Ayah, Surah } from "../lib/types";
-import { TRANSLATION_SOURCES } from "../data/translation-sources";
+import { useAyahActions } from "../lib/useAyahActions";
+import { audioCaption, audioLabel } from "./AyahToolbar";
 
 interface AyahCardProps {
   surah: Surah;
@@ -16,38 +14,9 @@ interface AyahCardProps {
   onPlayAudio: () => void;
 }
 
-function resolveTranslation(ayah: Ayah, identifier: string): string {
-  if (identifier === "id.indonesian") return ayah.translationId;
-  if (identifier === "en.sahih") return ayah.translationEn;
-  return ayah.translations?.[identifier] ?? "";
-}
-
-function translationLabel(identifier: string): string {
-  return TRANSLATION_SOURCES.find((s) => s.identifier === identifier)?.label ?? identifier;
-}
-
 export function AyahCard({ surah, ayah, audioState, onPlayAudio }: AyahCardProps) {
-  const idTranslation = useQuranStore((state) => state.idTranslation);
-  const enTranslation = useQuranStore((state) => state.enTranslation);
-  const bookmarks = useQuranStore((state) => state.bookmarks);
-  const toggleBookmark = useQuranStore((state) => state.toggleBookmark);
-  const [copied, setCopied] = useState(false);
-
-  const bookmarked = bookmarks.some(
-    (b) => b.surah === surah.number && b.ayah === ayah.numberInSurah,
-  );
-
-  const idText = idTranslation ? resolveTranslation(ayah, idTranslation) : null;
-  const enText = enTranslation ? resolveTranslation(ayah, enTranslation) : null;
-
-  const handleCopy = async () => {
-    // Web Share on mobile, clipboard (text + citation + link) otherwise.
-    const outcome = await shareAyah(surah, ayah, [idText, enText]);
-    if (outcome === "copied") {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    }
-  };
+  const { idTranslation, enTranslation, idText, enText, bookmarked, copied, toggleBookmark, copy } =
+    useAyahActions(surah, ayah);
 
   return (
     <article className="rounded-sm border border-border bg-base p-5 sm:p-6">
@@ -67,7 +36,7 @@ export function AyahCard({ surah, ayah, audioState, onPlayAudio }: AyahCardProps
       >
         {ayah.text}
         <span
-          className="mx-2 inline-flex h-9 w-9 items-center justify-center rounded-full border-[3px] border-double border-gold align-middle text-sm text-gold"
+          className="mx-2 inline-flex h-9 w-9 items-center justify-center rounded-full border-[3px] border-double border-gold align-middle text-sm text-gold-text"
           dir="ltr"
         >
           {toArabicIndic(ayah.numberInSurah)}
@@ -89,8 +58,8 @@ export function AyahCard({ surah, ayah, audioState, onPlayAudio }: AyahCardProps
         bookmarked={bookmarked}
         copied={copied}
         onPlayAudio={onPlayAudio}
-        onToggleBookmark={() => toggleBookmark(surah.number, ayah.numberInSurah)}
-        onCopy={handleCopy}
+        onToggleBookmark={toggleBookmark}
+        onCopy={copy}
       />
     </article>
   );
@@ -109,6 +78,7 @@ function TranslationBlocks({
   enTranslation: string | null;
   footnotes?: string;
 }) {
+  if (!idText && !enText) return null;
   return (
     <div className="mt-5 border-t-[3px] border-double border-border pt-4">
       {idText ? (
@@ -126,7 +96,9 @@ function TranslationBlocks({
       {enText ? (
         <div>
           <p className="label-caps mb-1.5">{translationLabel(enTranslation!)}</p>
-          <p className="text-base leading-7 text-text italic">{enText}</p>
+          <p lang="en" className="text-base leading-7 text-text italic">
+            {enText}
+          </p>
         </div>
       ) : null}
     </div>
@@ -157,35 +129,29 @@ function AyahActions({
       <ActionButton
         onClick={onPlayAudio}
         active={audioState !== "idle"}
-        label={
-          audioState === "loading"
-            ? `Memuat audio ayat ${ayah.numberInSurah}`
-            : audioState === "playing"
-              ? `Hentikan audio ayat ${ayah.numberInSurah}`
-              : `Putar audio ayat ${ayah.numberInSurah}`
-        }
+        label={audioLabel(audioState, ayah.numberInSurah)}
       >
-        {audioState === "playing" ? "Berhenti" : audioState === "loading" ? "Memuat…" : "Dengar"}
+        {audioCaption(audioState)}
       </ActionButton>
 
       <ActionButton
         onClick={onToggleBookmark}
         active={bookmarked}
-        label={bookmarked ? "Hapus bookmark ayat ini" : "Bookmark ayat ini"}
+        label={bookmarked ? "Tersimpan, hapus bookmark ayat ini" : "Bookmark ayat ini"}
       >
         {bookmarked ? "Tersimpan" : "Bookmark"}
       </ActionButton>
 
-      <ActionButton onClick={onCopy} label="Salin ayat dan terjemahan">
+      <ActionButton onClick={onCopy} label={copied ? "Tersalin" : "Salin ayat dan terjemahan"}>
         {copied ? "Tersalin" : "Salin"}
       </ActionButton>
 
       <a
         href={`${TAFSIR_BASE_URL}/${surah.number}/${ayah.numberInSurah}`}
         target="_blank"
-        rel="noreferrer"
+        rel="noopener noreferrer"
         aria-label={`Baca tafsir ${surah.englishName} ayat ${ayah.numberInSurah} di quran.com`}
-        className="motion-fade rounded-sm border border-border px-3 py-1.5 text-xs font-semibold text-muted hover:border-primary hover:text-text"
+        className="motion-fade inline-flex min-h-11 items-center rounded-sm border border-border px-3 text-sm font-semibold text-muted hover:border-primary hover:text-text"
       >
         Tafsir ↗
       </a>
@@ -209,8 +175,7 @@ function ActionButton({
       type="button"
       onClick={onClick}
       aria-label={label}
-      aria-pressed={active}
-      className={`motion-fade rounded-sm border px-3 py-1.5 text-xs font-semibold ${
+      className={`motion-fade min-h-11 rounded-sm border px-3 text-sm font-semibold ${
         active
           ? "border-primary bg-primary-soft text-primary"
           : "border-border text-muted hover:border-primary hover:text-text"
@@ -219,12 +184,4 @@ function ActionButton({
       {children}
     </button>
   );
-}
-
-function toArabicIndic(value: number): string {
-  const digits = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"];
-  return String(value)
-    .split("")
-    .map((d) => digits[Number(d)])
-    .join("");
 }

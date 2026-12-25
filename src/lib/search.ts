@@ -1,5 +1,5 @@
 import { normalizeArabic } from "./arabic";
-import type { SearchIndexEntry } from "./types";
+import type { SearchIndexEntry, SurahMeta } from "./types";
 
 export interface SearchResult {
   entry: SearchIndexEntry;
@@ -81,4 +81,44 @@ export function makeSnippet(
   const prefix = start > 0 ? "…" : "";
   const suffix = end < text.length ? "…" : "";
   return `${prefix}${text.slice(start, end)}${suffix}`;
+}
+
+export interface SurahMatch {
+  meta: SurahMeta;
+  /** Set when the query names an ayah, e.g. "2:255". */
+  ayah: number | null;
+}
+
+/** Fold transliteration variants: "Yaseen"/"Yasin", "Faatiha"/"Fatihah". Double l stays: "Allah". */
+function foldName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z]/g, "")
+    .replace(/ee/g, "i")
+    .replace(/oo/g, "u")
+    .replace(/([^l])\1+/g, "$1");
+}
+
+/** Direct jumps: "18", "2:255", "2 255" or a surah name. */
+export function matchSurahs(surahs: SurahMeta[], query: string, limit = 4): SurahMatch[] {
+  const reference = /^(\d{1,3})(?:\s*[:\s]\s*(\d{1,3}))?$/.exec(query.trim());
+  if (reference) {
+    const meta = surahs[Number(reference[1]) - 1];
+    if (!meta) return [];
+    const ayah = reference[2] ? Number(reference[2]) : null;
+    if (ayah !== null && (ayah < 1 || ayah > meta.numberOfAyahs)) return [];
+    return [{ meta, ayah }];
+  }
+
+  const needle = foldName(query);
+  if (needle.length < 3) return [];
+  // Indonesian spelling adds a final h: "Al-Baqarah" for "Al-Baqara".
+  const withoutH = needle.length >= 5 && needle.endsWith("ah") ? needle.slice(0, -1) : null;
+  return surahs
+    .filter((surah) => {
+      const name = foldName(surah.englishName);
+      return name.includes(needle) || (withoutH !== null && name.endsWith(withoutH));
+    })
+    .slice(0, limit)
+    .map((meta) => ({ meta, ayah: null }));
 }

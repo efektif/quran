@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
-import { SurahReader } from "../../../src/components/SurahReader";
+import { SurahReader, SurahReaderSkeleton } from "../../../src/components/SurahReader";
 import { getSurah, isValidSurahNumber } from "../../../src/lib/quran";
 import { SURAH_INDEX } from "../../../src/data/surah-index";
 
@@ -30,12 +30,13 @@ export default async function SurahPage({ params }: SurahPageProps) {
   const surahNumber = Number(number);
   if (!isValidSurahNumber(surahNumber)) notFound();
 
+  const meta = SURAH_INDEX[surahNumber - 1];
   const surah = await getSurah(surahNumber);
   const prev = surahNumber > 1 ? SURAH_INDEX[surahNumber - 2] : null;
   const next = surahNumber < 114 ? SURAH_INDEX[surahNumber] : null;
 
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<SurahReaderSkeleton surah={meta} />}>
       <SurahReader surah={surah} prev={prev ?? null} next={next ?? null} />
     </Suspense>
   );

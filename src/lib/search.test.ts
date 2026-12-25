@@ -1,6 +1,7 @@
+import { SURAH_INDEX } from "../data/surah-index";
 import { describe, expect, it } from "vitest";
 
-import { filterSearchIndex, makeSnippet } from "./search";
+import { filterSearchIndex, makeSnippet, matchSurahs } from "./search";
 import type { SearchIndexEntry } from "./types";
 
 const entries: SearchIndexEntry[] = [
@@ -102,5 +103,32 @@ describe("filterSearchIndex ranking", () => {
   it("applies the limit after ranking, so the best hits win the slots", () => {
     const results = filterSearchIndex(rankedEntries, "bahagia", 2);
     expect(results.map((r) => r.entry.s)).toEqual([2, 3]);
+  });
+});
+
+describe("matchSurahs", () => {
+  const names = (query: string) =>
+    matchSurahs(SURAH_INDEX, query).map((m) => `${m.meta.number}:${m.ayah ?? ""}`);
+
+  it("resolves surah numbers and ayah references", () => {
+    expect(names("18")).toEqual(["18:"]);
+    expect(names("2:255")).toEqual(["2:255"]);
+    expect(names("2 255")).toEqual(["2:255"]);
+  });
+
+  it("rejects references that do not exist", () => {
+    for (const query of ["0", "115", "1:8", "2:0"]) expect(names(query)).toEqual([]);
+  });
+
+  it("matches common Indonesian spellings", () => {
+    expect(names("Al-Baqarah")).toEqual(["2:"]);
+    expect(names("al fatihah")).toEqual(["1:"]);
+    expect(names("yasin")).toContain("36:");
+    expect(names("kahf")).toEqual(["18:"]);
+  });
+
+  it("does not mistake content words for surah names", () => {
+    expect(names("Allah")).toEqual([]);
+    expect(names("الكهف")).toEqual([]);
   });
 });

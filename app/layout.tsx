@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { SearchOverlay } from "../src/components/SearchOverlay";
 import { ServiceWorkerRegistrar } from "../src/components/ServiceWorkerRegistrar";
+import { SiteFooter } from "../src/components/SiteFooter";
 import { SiteHeader } from "../src/components/SiteHeader";
 import { StoreHydrator } from "../src/components/StoreHydrator";
 import { SITE_URL } from "../src/lib/site";
@@ -20,7 +21,9 @@ const amiriQuran = Amiri_Quran({
   weight: "400",
   subsets: ["arabic", "latin"],
   variable: "--font-amiri-quran",
-  display: "swap",
+  // Fallback fonts can misplace Uthmani marks: wait for the preloaded face
+  // instead of flashing (and reflowing) the ayat in another one.
+  display: "block",
 });
 
 export const metadata: Metadata = {
@@ -45,19 +48,18 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#1d1811" },
-    { media: "(prefers-color-scheme: light)", color: "#1f5c3d" },
-  ],
+  // Synced to the chosen theme by StoreHydrator.
+  themeColor: "#1f5c3d",
   width: "device-width",
   initialScale: 1,
 };
 
 /**
  * Applies the persisted theme before first paint. Light paper is the
- * default, so only an explicit "dark" choice flips the attribute.
+ * default, so only an explicit "dark" choice flips the attribute. Also flags
+ * a saved reading position so the home page can reserve the resume card.
  */
-const themeBootstrap = `(function(){try{var s=JSON.parse(localStorage.getItem("quran-store")||"{}");var t=s.state&&s.state.theme;document.documentElement.dataset.theme=t==="dark"?"dark":"light";}catch(e){document.documentElement.dataset.theme="light";}})();`;
+const themeBootstrap = `(function(){try{var s=JSON.parse(localStorage.getItem("quran-store")||"{}");var t=s.state&&s.state.theme;document.documentElement.dataset.theme=t==="dark"?"dark":"light";if(s.state&&s.state.lastViewed)document.documentElement.dataset.resume="1";}catch(e){document.documentElement.dataset.theme="light";}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
@@ -68,8 +70,21 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <body className="min-h-dvh bg-canvas text-text">
         <StoreHydrator />
         <ServiceWorkerRegistrar />
+        <a
+          href="#konten"
+          className="sr-only rounded-sm bg-base px-4 py-3 text-sm font-bold text-primary focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50"
+        >
+          Lewati ke konten
+        </a>
         <SiteHeader />
-        <main className="mx-auto w-full max-w-3xl px-4 pb-24">{children}</main>
+        <main
+          id="konten"
+          tabIndex={-1}
+          className="mx-auto min-h-dvh w-full max-w-3xl px-4 pb-24 outline-none"
+        >
+          {children}
+        </main>
+        <SiteFooter />
         <SearchOverlay />
       </body>
     </html>

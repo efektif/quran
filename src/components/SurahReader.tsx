@@ -7,10 +7,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAudioPlayer } from "../lib/audio";
 import { BISMILLAH_TRANSLITERATION } from "../lib/constants";
 import { useHasHydrated, useQuranStore } from "../lib/store";
+import { shouldIgnoreShortcut } from "../lib/shortcuts";
 import { getInitialVerseIndex } from "../utils/reader";
 import { AyahCard } from "./AyahCard";
 import { AyahScrollCard } from "./AyahScrollCard";
 import { AudioPlayerBar } from "./AudioPlayerBar";
+import { AyahToolbar } from "./AyahToolbar";
+import { SurahTitle } from "./SurahTitle";
 import type { Surah, SurahMeta } from "../lib/types";
 
 interface SurahReaderProps {
@@ -35,23 +38,21 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
   const initialIndex = getInitialVerseIndex(startAyah, surah.ayahs.length);
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
 
-  // Pager: scroll to the requested ayah once (deep link / resume).
   const pagerRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (readingMode !== "pager" || initialIndex === 0) return;
-    const target = pagerRef.current?.children[initialIndex];
-    target?.scrollIntoView({ block: "start" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Live reading position (0-based). A ref, so mode switches and shortcuts
+  // read the latest value; surah.ayahs.length is the Scroll end page.
+  const positionRef = useRef(initialIndex);
 
-  // Mushaf: jump to the requested ayah anchor after mount.
-  useEffect(() => {
-    if (readingMode !== "mushaf" || initialIndex === 0) return;
-    document
-      .getElementById(`ayah-${surah.number}-${initialIndex + 1}`)
-      ?.scrollIntoView({ block: "start" });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const scrollToIndex = useCallback(
+    (index: number, behavior: ScrollBehavior = "auto") => {
+      const target =
+        readingMode === "pager"
+          ? pagerRef.current?.children[index]
+          : document.getElementById(`ayah-${surah.number}-${index + 1}`);
+      target?.scrollIntoView({ block: "start", behavior });
+    },
+    [readingMode, surah.number],
+  );
 
   const markViewed = useCallback(
     (ayahNumber: number) => {
@@ -61,94 +62,126 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
     [surah.number, setLastViewed, logAyahRead],
   );
 
+  // Requested ayah (deep link, resume, search). The ayat only render once the
+  // store is hydrated, so everything that touches them waits for that.
   useEffect(() => {
+    if (!hydrated) return;
+    positionRef.current = initialIndex;
+    setCurrentIndex(initialIndex);
     markViewed(initialIndex + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hydrated, initialIndex, markViewed]);
 
-  // Pager: track which ayah holds the viewport.
+  // Bring the position into view on load, on a new ?ayat= and on mode switch.
   useEffect(() => {
-    if (readingMode !== "pager") return;
-    const container = pagerRef.current;
-    if (!container) return;
+    if (!hydrated || positionRef.current === 0) return;
+    const index = positionRef.current;
+    scrollToIndex(index);
+    // The Arabic face can still be loading and reflow the text above; settle
+    // once it is in, unless the reader has already moved on.
+    let cancelled = false;
+    void document.fonts?.ready.then(() => {
+      if (!cancelled && positionRef.current === index) scrollToIndex(index);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, initialIndex, scrollToIndex]);
+
+  // Track the ayah being read. Pager watches the viewport's center line, so
+  // ayat taller than the screen count too; mushaf takes the topmost ayah in a
+  // band below the sticky header.
+  useEffect(() => {
+    if (!hydrated) return;
+    const pager = readingMode === "pager";
+    const visible = new Set<number>();
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
-            const index = Number((entry.target as HTMLElement).dataset.index);
-            if (Number.isInteger(index)) {
-              setCurrentIndex(index);
-              markViewed(index + 1);
-            }
-          }
+          const index = Number((entry.target as HTMLElement).dataset.index);
+          if (entry.isIntersecting) visible.add(index);
+          else visible.delete(index);
         }
+        if (visible.size === 0) return;
+        const index = Math.min(...visible);
+        positionRef.current = index;
+        if (index >= surah.ayahs.length) return;
+        if (pager) setCurrentIndex(index);
+        markViewed(index + 1);
       },
-      { root: container, threshold: 0.55 },
+      pager
+        ? { root: pagerRef.current, rootMargin: "-50% 0px -50% 0px" }
+        : { rootMargin: "-100px 0px -60% 0px" },
     );
-    for (const child of Array.from(container.children)) observer.observe(child);
+    document.querySelectorAll("[data-ayah-block]").forEach((node) => observer.observe(node));
     return () => observer.disconnect();
-  }, [readingMode, markViewed]);
+  }, [hydrated, readingMode, markViewed, surah.ayahs.length]);
 
-  // Pager: let audio (auto-)advance drive the feed like an endless scroll
-  // session. Only audio-position changes scroll the list — a user swipe that
-  // changes currentIndex must never snap back to the playing ayah.
+  // Pager: let audio (auto-)advance drive the feed. Only audio-position
+  // changes scroll the list — a user swipe that changes the position must
+  // never snap back to the playing ayah.
   const lastAudioAyah = useRef<number | null>(null);
   useEffect(() => {
     const ayah = audio.currentAyah;
-    if (readingMode === "pager" && ayah !== null && ayah !== lastAudioAyah.current) {
-      if (ayah - 1 !== currentIndex) {
-        pagerRef.current?.children[ayah - 1]?.scrollIntoView({
-          block: "start",
-          behavior: "smooth",
-        });
-      }
+    if (
+      readingMode === "pager" &&
+      ayah !== null &&
+      ayah !== lastAudioAyah.current &&
+      ayah - 1 !== positionRef.current
+    ) {
+      scrollToIndex(ayah - 1, smoothBehavior());
     }
     lastAudioAyah.current = ayah;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audio.currentAyah, readingMode]);
+  }, [audio.currentAyah, readingMode, scrollToIndex]);
 
-  // Mushaf: record reading progress on scroll.
+  // J/K move between ayat in both modes; arrows page the Scroll feed.
   useEffect(() => {
-    if (readingMode !== "mushaf") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            const index = Number((entry.target as HTMLElement).dataset.index);
-            if (Number.isInteger(index)) {
-              setCurrentIndex(index);
-              markViewed(index + 1);
-            }
-          }
+    if (!hydrated) return;
+    const pager = readingMode === "pager";
+    const lastIndex = pager ? surah.ayahs.length : surah.ayahs.length - 1;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (shouldIgnoreShortcut(event)) return;
+      const key = event.key.toLowerCase();
+      const letter = useQuranStore.getState().keyboardShortcuts && !event.shiftKey;
+      const arrow = pager && !event.shiftKey;
+      let step = 0;
+      if ((letter && key === "j") || (arrow && (key === "arrowdown" || key === "pagedown"))) {
+        step = 1;
+      } else if ((letter && key === "k") || (arrow && (key === "arrowup" || key === "pageup"))) {
+        step = -1;
+      }
+      if (step === 0) return;
+      event.preventDefault();
+
+      // Arrows read through an ayah taller than the screen before leaving it.
+      const feed = pagerRef.current;
+      const page = feed?.children[positionRef.current];
+      if (pager && key !== "j" && key !== "k" && feed && page) {
+        const view = feed.getBoundingClientRect();
+        const box = page.getBoundingClientRect();
+        const hidden = step > 0 ? box.bottom - view.bottom : view.top - box.top;
+        if (box.height > view.height + 4 && hidden > 4) {
+          feed.scrollBy({
+            top: step * Math.min(hidden, view.height * 0.8),
+            behavior: smoothBehavior(),
+          });
+          return;
         }
-      },
-      { rootMargin: "-20% 0px -60% 0px" },
-    );
-    const nodes = document.querySelectorAll("[data-ayah-block]");
-    nodes.forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
-  }, [readingMode, markViewed]);
+      }
+
+      const target = Math.min(Math.max(positionRef.current + step, 0), lastIndex);
+      // Set now, so quick repeats advance while the smooth scroll is running.
+      positionRef.current = target;
+      scrollToIndex(target, smoothBehavior());
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [hydrated, readingMode, scrollToIndex, surah.ayahs.length]);
 
   const showBismillah = surah.number !== 1 && surah.number !== 9;
 
-  const header = (
-    <div className="flex items-center justify-between gap-3 py-4">
-      <div className="min-w-0">
-        <h1 className="truncate font-display text-lg font-bold text-text">
-          {surah.number}. {surah.englishName}
-        </h1>
-        <p className="text-xs text-muted">
-          {surah.englishNameTranslation} · {surah.numberOfAyahs} ayat ·{" "}
-          {surah.revelationType === "Meccan" ? "Makiyah" : "Madaniyah"}
-        </p>
-      </div>
-      <span className="font-arabic shrink-0 text-2xl text-primary">{surah.name}</span>
-    </div>
-  );
-
   const modeToggle = (
     <div
-      className="flex items-center gap-1 rounded-sm border border-border bg-surface p-1"
+      className="flex shrink-0 items-center gap-1 rounded-sm border border-border bg-surface p-1"
       role="group"
       aria-label="Mode bacaan"
     >
@@ -158,7 +191,7 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
           type="button"
           onClick={() => setReadingMode(mode)}
           aria-pressed={readingMode === mode}
-          className={`motion-fade rounded-sm border px-3 py-1.5 text-xs font-semibold ${
+          className={`motion-fade min-h-9 rounded-sm border px-3 text-sm font-semibold ${
             readingMode === mode
               ? "border-border bg-base text-text"
               : "border-transparent text-muted hover:text-text"
@@ -172,7 +205,7 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
 
   const bismillah = showBismillah ? (
     <div className="my-4 rounded-sm border-[3px] border-double border-gold/70 bg-base py-6 text-center">
-      <p className="font-arabic text-3xl leading-loose text-arabic" dir="rtl">
+      <p className="font-arabic text-3xl leading-loose text-arabic" dir="rtl" lang="ar">
         {BISMILLAH_ARABIC}
       </p>
       <p className="mt-1 text-xs text-muted italic">{BISMILLAH_TRANSLITERATION}</p>
@@ -187,7 +220,7 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
       {prev ? (
         <Link
           href={`/surah/${prev.number}/`}
-          className="motion-fade rounded-sm border border-border bg-base px-3 py-2 text-sm font-medium text-text hover:border-primary"
+          className="motion-fade inline-flex min-h-11 items-center rounded-sm border border-border bg-base px-3 text-sm font-medium text-text hover:border-primary"
         >
           ← {prev.englishName}
         </Link>
@@ -197,7 +230,7 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
       {next ? (
         <Link
           href={`/surah/${next.number}/`}
-          className="motion-fade rounded-sm border border-border bg-base px-3 py-2 text-sm font-medium text-text hover:border-primary"
+          className="motion-fade inline-flex min-h-11 items-center rounded-sm border border-border bg-base px-3 text-sm font-medium text-text hover:border-primary"
         >
           {next.englishName} →
         </Link>
@@ -207,47 +240,40 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
     </nav>
   );
 
-  if (!hydrated) {
-    return (
-      <div className="py-10 text-center text-sm text-muted" role="status">
-        Memuat…
-      </div>
-    );
-  }
+  if (!hydrated) return <SurahReaderSkeleton surah={surah} />;
 
   if (readingMode === "pager") {
+    const currentAyah = surah.ayahs[Math.min(currentIndex, surah.ayahs.length - 1)];
     return (
-      <div className="fixed inset-x-0 top-14 bottom-0 flex flex-col">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4">
-          {header}
-          {modeToggle}
+      <div className="fixed inset-x-0 top-[var(--header-h)] bottom-0 flex flex-col">
+        <div className="mx-auto w-full max-w-3xl px-4">
+          <SurahTitle surah={surah}>{modeToggle}</SurahTitle>
         </div>
 
         <div
           ref={pagerRef}
           data-testid="verse-list"
-          className="pager-scroll min-h-0 flex-1 overflow-y-auto"
+          role="region"
+          aria-label={`Ayat ${surah.englishName}`}
+          tabIndex={0}
+          className="pager-scroll min-h-0 flex-1 overflow-y-auto focus-visible:-outline-offset-2"
         >
           {surah.ayahs.map((ayah, index) => (
             <section
               key={ayah.numberInSurah}
+              data-ayah-block
               data-index={index}
-              className="pager-page mx-auto flex w-full max-w-3xl flex-col px-4"
-              style={{ minHeight: "100%" }}
+              className="pager-page mx-auto flex min-h-full w-full max-w-3xl flex-col px-4"
               aria-label={`Ayat ${ayah.numberInSurah}`}
             >
               {index === 0 ? bismillah : null}
-              <AyahScrollCard
-                surah={surah}
-                ayah={ayah}
-                audioState={audio.stateFor(ayah.numberInSurah)}
-                onPlayAudio={() => audio.toggle(ayah.numberInSurah)}
-              />
+              <AyahScrollCard ayah={ayah} />
             </section>
           ))}
           <div
-            className="pager-page mx-auto flex w-full max-w-3xl flex-col justify-center px-4"
-            style={{ minHeight: "100%" }}
+            data-ayah-block
+            data-index={surah.ayahs.length}
+            className="pager-page mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center px-4"
           >
             <p className="py-4 text-center font-display text-lg font-bold text-text">
               Tamat {surah.englishName}
@@ -256,32 +282,32 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
           </div>
         </div>
 
-        <div className="pointer-events-none absolute top-20 right-4 rounded-sm border border-border bg-base px-3 py-1 font-display text-xs font-bold text-primary">
-          {currentIndex + 1} / {surah.ayahs.length}
-        </div>
-
-        <AudioPlayerBar audio={audio} surah={surah} />
+        <AyahToolbar
+          surah={surah}
+          ayah={currentAyah}
+          audioState={audio.stateFor(currentAyah.numberInSurah)}
+          onPlayAudio={() => audio.toggle(currentAyah.numberInSurah)}
+        />
+        <AudioPlayerBar audio={audio} surah={surah} docked />
       </div>
     );
   }
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-3 border-b border-border">
-        {header}
-        <div className="py-4">{modeToggle}</div>
+      <div className="border-b border-border">
+        <SurahTitle surah={surah}>{modeToggle}</SurahTitle>
       </div>
 
       {bismillah}
 
-      <div className="flex flex-col gap-4">
+      <div className={`flex flex-col gap-4 ${bismillah ? "" : "pt-4"}`}>
         {surah.ayahs.map((ayah, index) => (
           <div
             key={ayah.numberInSurah}
             id={`ayah-${surah.number}-${ayah.numberInSurah}`}
             data-ayah-block
             data-index={index}
-            className="scroll-mt-20"
           >
             <AyahCard
               surah={surah}
@@ -297,4 +323,24 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
       <AudioPlayerBar audio={audio} surah={surah} />
     </div>
   );
+}
+
+/** Shown while the page or the stored preferences load; matches the reader's header. */
+export function SurahReaderSkeleton({ surah }: { surah: SurahMeta }) {
+  return (
+    <div>
+      <div className="border-b border-border">
+        <SurahTitle surah={surah}>
+          <span className="h-[46px]" />
+        </SurahTitle>
+      </div>
+      <p className="py-10 text-center text-sm text-muted" role="status">
+        Memuat ayat…
+      </p>
+    </div>
+  );
+}
+
+function smoothBehavior(): ScrollBehavior {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 }

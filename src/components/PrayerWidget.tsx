@@ -31,23 +31,26 @@ export function PrayerWidget() {
     const found = getNextPrayer(getPrayerTimes(todayKey, location, method), now);
     if (found) return found;
     const tomorrow = getPrayerTimes(
-      new Date(now.getTime() + 86_400_000).toISOString().slice(0, 10),
+      dateKeyInZone(new Date(now.getTime() + 86_400_000), location.timezone),
       location,
       method,
     );
     return { key: "fajr" as const, at: tomorrow.fajr };
   }, [location, method, now]);
 
-  if (!hydrated) return null;
+  // Same box as the loaded widget, so hydration does not shift the page.
+  if (!hydrated) {
+    return <div className="h-20 rounded-sm border border-border bg-base" aria-hidden />;
+  }
 
   if (!location) {
     return (
       <Link
         href="/sholat/"
-        className="motion-fade mb-4 flex items-center justify-between rounded-sm border border-border bg-base p-4 hover:border-gold"
+        className="motion-fade flex h-20 items-center justify-between rounded-sm border border-border bg-base px-4 hover:border-gold"
       >
         <span className="font-display text-sm font-bold text-text">Jadwal Sholat</span>
-        <span className="text-xs text-muted">Atur lokasi →</span>
+        <span className="text-sm text-primary">Atur lokasi →</span>
       </Link>
     );
   }
@@ -60,7 +63,7 @@ export function PrayerWidget() {
           ? `Buka jadwal sholat. ${PRAYER_LABELS[next.key]} ${formatTimeInZone(next.at, location.timezone)}`
           : "Buka jadwal sholat"
       }
-      className="motion-fade mb-4 flex items-center justify-between gap-3 rounded-sm border border-border bg-base p-4 hover:border-gold"
+      className="motion-fade flex h-20 items-center justify-between gap-3 rounded-sm border border-border bg-base px-4 hover:border-gold"
     >
       <div className="min-w-0">
         <p className="label-caps">{next ? `Menuju ${PRAYER_LABELS[next.key]}` : "Jadwal Sholat"}</p>

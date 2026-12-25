@@ -49,6 +49,7 @@ export function useAudioPlayer(surahNumber: number, ayahCount: number): AudioPla
     elementRef.current = null;
     setCurrentAyah(null);
     setState("idle");
+    setFailed(false);
   }, [detach]);
 
   const play = useCallback(

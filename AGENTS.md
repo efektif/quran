@@ -62,6 +62,23 @@ Cloudflare Pages (static export via `wrangler.toml` /
   `/_next/static/*`, no-cache `sw.js`). `SITE_URL` in `src/lib/site.ts` is
   the canonical origin for `metadataBase`, `robots.txt`, and `sitemap.xml`.
 
+Security headers live in three places that must stay in sync:
+`public/_headers` (Pages), `nginx.conf` (Docker) and the Caddy vhost on the
+server (edited by hand). A new third-party origin needs a CSP entry in each.
+
+Support links are optional public build-time env vars (`.env.example`):
+`NEXT_PUBLIC_SUPPORT_PITI_URL` (must be https on `piti.id`, otherwise the
+option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
+
+## Reader invariants
+
+- Ayat render only after store hydration, so any effect that touches them
+  must depend on `hydrated`; `?ayat=` can also change without a remount.
+- New persisted store fields need a validator in `src/lib/persistedState.ts`,
+  otherwise they are dropped on load.
+- Support/sedekah UI never appears on `/surah/*` or `/juz/*`, never opens by
+  itself and never gates content.
+
 ## Editor extensions
 
 Workspace recommendations live in `.vscode/extensions.json`.

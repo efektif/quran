@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { SURAH_INDEX } from "../data/surah-index";
 import { useHasHydrated, useQuranStore } from "../lib/store";
@@ -10,6 +10,20 @@ export function BookmarksClient() {
   const hydrated = useHasHydrated();
   const bookmarks = useQuranStore((state) => state.bookmarks);
   const toggleBookmark = useQuranStore((state) => state.toggleBookmark);
+
+  const [removed, setRemoved] = useState<{ surah: number; ayah: number } | null>(null);
+
+  const remove = (surah: number, ayah: number) => {
+    toggleBookmark(surah, ayah);
+    setRemoved({ surah, ayah });
+  };
+
+  const undo = () => {
+    if (!removed) return;
+    const restored = bookmarks.some((b) => b.surah === removed.surah && b.ayah === removed.ayah);
+    if (!restored) toggleBookmark(removed.surah, removed.ayah);
+    setRemoved(null);
+  };
 
   const groups = useMemo(() => {
     const bySurah = new Map<number, number[]>();
@@ -28,8 +42,11 @@ export function BookmarksClient() {
 
   if (!hydrated) {
     return (
-      <div className="py-10 text-center text-sm text-muted" role="status">
-        Memuat…
+      <div className="py-6">
+        <h1 className="font-display text-2xl font-bold text-text">Bookmark</h1>
+        <p className="mt-6 text-sm text-muted" role="status">
+          Memuat bookmark…
+        </p>
       </div>
     );
   }
@@ -37,7 +54,6 @@ export function BookmarksClient() {
   return (
     <div className="py-6">
       <h1 className="font-display text-2xl font-bold text-text">Bookmark</h1>
-      <p className="mt-1 text-sm text-muted">Ayat yang kamu simpan, dikelompokkan per surah.</p>
 
       {groups.length === 0 ? (
         <div className="mt-8 rounded-sm border border-border bg-base p-8 text-center">
@@ -46,7 +62,7 @@ export function BookmarksClient() {
           </p>
           <Link
             href="/"
-            className="motion-fade mt-4 inline-block rounded-sm bg-primary px-4 py-2 text-sm font-bold text-on-primary"
+            className="motion-fade mt-4 inline-flex min-h-11 items-center rounded-sm bg-primary px-4 text-sm font-bold text-on-primary"
           >
             Mulai membaca
           </Link>
@@ -67,16 +83,18 @@ export function BookmarksClient() {
                     <Link
                       href={`/surah/${group.meta.number}/?ayat=${ayah}`}
                       aria-label={`Buka ${group.meta.englishName} ayat ${ayah}`}
-                      className="motion-fade flex flex-1 items-center justify-between rounded-sm border border-border bg-base px-4 py-3 hover:border-primary"
+                      className="motion-fade flex min-h-12 flex-1 items-center justify-between rounded-sm border border-border bg-base px-4 py-3 hover:border-primary"
                     >
                       <span className="text-sm font-medium text-text">Ayat {ayah}</span>
-                      <span className="text-xs text-muted">{group.meta.englishName}</span>
+                      <span className="text-muted" aria-hidden>
+                        →
+                      </span>
                     </Link>
                     <button
                       type="button"
-                      onClick={() => toggleBookmark(group.meta.number, ayah)}
+                      onClick={() => remove(group.meta.number, ayah)}
                       aria-label={`Hapus bookmark ${group.meta.englishName} ayat ${ayah}`}
-                      className="motion-fade rounded-sm border border-border px-3 py-3 text-xs font-semibold text-muted hover:text-text"
+                      className="motion-fade min-h-12 rounded-sm px-3 text-sm font-semibold text-muted hover:text-text"
                     >
                       Hapus
                     </button>
@@ -87,6 +105,25 @@ export function BookmarksClient() {
           ))}
         </div>
       )}
+
+      <div role="status" className="fixed inset-x-0 bottom-0 z-30">
+        {removed ? (
+          <div className="border-t border-border bg-base">
+            <div className="mx-auto flex min-h-14 w-full max-w-3xl items-center justify-between gap-3 px-4">
+              <p className="text-sm text-text">
+                Bookmark {SURAH_INDEX[removed.surah - 1].englishName} {removed.ayah} dihapus.
+              </p>
+              <button
+                type="button"
+                onClick={undo}
+                className="motion-fade min-h-11 rounded-sm px-3 text-sm font-bold text-primary hover:bg-surface"
+              >
+                Urungkan
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

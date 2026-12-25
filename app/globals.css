@@ -14,12 +14,16 @@
   --surface-muted: #e9dfc4;
   --border: #d5c69e;
   --text: #2e2415;
-  --text-muted: #7c6b4d;
+  --text-muted: #6b5b40;
   --primary: #1f5c3d;
   --on-primary: #fbf6e9;
   --primary-soft: #e4e9d2;
   --arabic: #25291d;
   --gold: #9a7b2d;
+  --gold-text: #7a5f1c;
+  --chrome: #1f5c3d;
+  --on-chrome: #fbf6e9;
+  --danger: #a12a1e;
   color-scheme: light;
 }
 
@@ -36,6 +40,10 @@
   --primary-soft: rgba(143, 191, 159, 0.14);
   --arabic: #f5ebd4;
   --gold: #c9a95c;
+  --gold-text: #c9a95c;
+  --chrome: #20352a;
+  --on-chrome: #efe6d2;
+  --danger: #f0a090;
   color-scheme: dark;
 }
 
@@ -52,6 +60,10 @@
   --color-primary-soft: var(--primary-soft);
   --color-arabic: var(--arabic);
   --color-gold: var(--gold);
+  --color-gold-text: var(--gold-text);
+  --color-chrome: var(--chrome);
+  --color-on-chrome: var(--on-chrome);
+  --color-danger: var(--danger);
   --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --font-display: Georgia, "Times New Roman", serif;
   --font-arabic:
@@ -60,6 +72,23 @@
 
 html {
   background: var(--canvas);
+  /* Sticky header: 56px bar + 3px double rule. */
+  --header-h: 59px;
+  scroll-padding-top: calc(var(--header-h) + 12px);
+}
+
+/* In the base layer so outline utilities can still override it. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  .on-chrome :focus-visible {
+    outline-color: var(--on-chrome);
+  }
+  .on-chrome .off-chrome :focus-visible {
+    outline-color: var(--primary);
+  }
 }
 
 body {
@@ -98,17 +127,22 @@ body {
     var(--font-amiri-quran), "Amiri Quran", "Scheherazade New", "Traditional Arabic", serif;
 }
 
-/* Scroll mode pages scroll long translations internally; hide that bar too. */
-.no-scrollbar {
-  scrollbar-width: none;
-}
-.no-scrollbar::-webkit-scrollbar {
+/*
+ * Resume card: the head script sets data-resume before first paint, so its
+ * space is reserved and the surah list does not jump on hydration.
+ */
+.resume-slot {
   display: none;
+}
+html[data-resume] .resume-slot {
+  display: block;
+  min-height: 5.75rem;
 }
 
 /* Pager mode: one ayah per screen, vertical snap. */
 .pager-scroll {
   scroll-snap-type: y mandatory;
+  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 .pager-scroll::-webkit-scrollbar {
@@ -117,4 +151,8 @@ body {
 .pager-page {
   scroll-snap-align: start;
   scroll-snap-stop: always;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
 }

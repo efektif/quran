@@ -6,6 +6,16 @@ export type ChangelogRelease = {
 /** User-facing releases, newest first. Sourced from git history and CHANGELOG.md. */
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    date: "2026-12-25",
+    items: [
+      "Tautan ayat, bookmark, pencarian, dan Lanjutkan membaca kini langsung membuka ayat yang dituju.",
+      "Mode Scroll: tombol aksi pindah ke bawah layar dan tetap terjangkau pada ayat panjang.",
+      "Pencarian bisa langsung membuka surah atau ayat, misalnya 2:255 atau Yasin.",
+      "Pintasan keyboard: J dan K untuk pindah ayat, garis miring untuk mencari. Bisa dimatikan di Pengaturan.",
+      "Pengingat Al-Kahf tidak lagi menutupi daftar surah.",
+    ],
+  },
+  {
     date: "2026-07-24",
     items: [
       "Pengingat Surah Al-Kahf saat dibuka Kamis malam atau Jumat, dengan tombol langsung baca surah.",

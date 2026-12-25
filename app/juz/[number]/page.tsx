@@ -48,11 +48,11 @@ export default async function JuzPage({ params }: JuzPageProps) {
 
   return (
     <div className="py-6">
-      <div className="flex items-center justify-between gap-3 border-b border-border pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-text">Juz {juzNumber}</h1>
           <p className="mt-1 text-sm text-muted">
-            Mulai dari {start.surahEnglishName} ayat {start.ayahNumber} / {totalAyahs} ayat /{" "}
+            Mulai dari {start.surahEnglishName} ayat {start.ayahNumber} · {totalAyahs} ayat ·{" "}
             {groups.length} surah
           </p>
         </div>
@@ -60,7 +60,7 @@ export default async function JuzPage({ params }: JuzPageProps) {
           {juzNumber > 1 ? (
             <Link
               href={`/juz/${juzNumber - 1}/`}
-              className="motion-fade rounded-sm border border-border bg-base px-3 py-2 text-sm font-medium text-text hover:border-primary"
+              className="motion-fade inline-flex min-h-11 items-center rounded-sm border border-border bg-base px-3 text-sm font-medium whitespace-nowrap text-text hover:border-primary"
             >
               ← Juz {juzNumber - 1}
             </Link>
@@ -68,7 +68,7 @@ export default async function JuzPage({ params }: JuzPageProps) {
           {juzNumber < 30 ? (
             <Link
               href={`/juz/${juzNumber + 1}/`}
-              className="motion-fade rounded-sm border border-border bg-base px-3 py-2 text-sm font-medium text-text hover:border-primary"
+              className="motion-fade inline-flex min-h-11 items-center rounded-sm border border-border bg-base px-3 text-sm font-medium whitespace-nowrap text-text hover:border-primary"
             >
               Juz {juzNumber + 1} →
             </Link>
@@ -104,7 +104,7 @@ export default async function JuzPage({ params }: JuzPageProps) {
                     <Link
                       href={`/surah/${group.meta.number}/?ayat=${ayah.numberInSurah}`}
                       aria-label={`Buka ${group.meta.englishName} ayat ${ayah.numberInSurah}`}
-                      className="mx-1 inline-flex h-7 w-7 items-center justify-center rounded-full border-[2px] border-double border-gold/70 align-middle text-[11px] text-gold no-underline"
+                      className="mx-1 inline-flex h-8 w-8 items-center justify-center rounded-full border-[2px] border-double border-gold/70 align-middle text-xs text-gold-text no-underline"
                       dir="ltr"
                     >
                       {ayah.numberInSurah}

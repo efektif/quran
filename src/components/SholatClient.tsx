@@ -15,6 +15,7 @@ import {
   getPrayerTimes,
   type NextPrayer,
 } from "../lib/sholat";
+import { Tabs } from "./Tabs";
 import { useHasHydrated, useQuranStore, type SholatLocation } from "../lib/store";
 
 /** Month + year heading for the monthly table (e.g. "Januari 2026"). */
@@ -29,6 +30,11 @@ function shiftDayKey(dayKey: string, offsetDays: number): string {
   const shifted = new Date(Date.UTC(year, month - 1, day + offsetDays));
   return shifted.toISOString().slice(0, 10);
 }
+
+const VIEW_TABS = [
+  { value: "harian", label: "Harian" },
+  { value: "bulanan", label: "Bulanan" },
+] as const;
 
 export function SholatClient() {
   const hydrated = useHasHydrated();
@@ -79,8 +85,11 @@ export function SholatClient() {
 
   if (!hydrated) {
     return (
-      <div className="py-10 text-center text-sm text-muted" role="status">
-        Memuat…
+      <div className="py-6">
+        <h1 className="font-display text-2xl font-bold text-text">Jadwal Sholat</h1>
+        <p className="mt-6 text-sm text-muted" role="status">
+          Memuat jadwal…
+        </p>
       </div>
     );
   }
@@ -106,7 +115,7 @@ export function SholatClient() {
                 <div>
                   <p className="label-caps text-primary">Menuju {PRAYER_LABELS[nextPrayer.key]}</p>
                   <p
-                    className="mt-1 font-display text-2xl font-bold text-text"
+                    className="mt-1 font-display text-2xl font-bold text-text tabular-nums"
                     suppressHydrationWarning
                   >
                     {formatCountdown(nextPrayer.at.getTime() - now.getTime())}
@@ -119,29 +128,15 @@ export function SholatClient() {
             ) : null}
           </section>
 
-          <div className="mt-4 flex items-center gap-2">
-            <div
-              className="flex flex-1 items-center gap-1 rounded-sm border border-border bg-surface p-1"
-              role="tablist"
-              aria-label="Tampilan jadwal"
-            >
-              {(["harian", "bulanan"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  aria-selected={view === value}
-                  onClick={() => setView(value)}
-                  className={`motion-fade flex-1 rounded-sm border px-3 py-2 text-sm font-semibold ${
-                    view === value
-                      ? "border-border bg-base text-text"
-                      : "border-transparent text-muted hover:text-text"
-                  }`}
-                >
-                  {value === "harian" ? "Harian" : "Bulanan"}
-                </button>
-              ))}
-            </div>
+          <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Tabs
+              id="jadwal"
+              label="Tampilan jadwal"
+              options={VIEW_TABS}
+              value={view}
+              onChange={setView}
+              className="flex-1 rounded-sm"
+            />
 
             <label className="sr-only" htmlFor="method-select">
               Metode perhitungan
@@ -150,7 +145,7 @@ export function SholatClient() {
               id="method-select"
               value={method}
               onChange={(event) => setSholatMethod(event.target.value)}
-              className="h-10 rounded-sm border border-border bg-base px-2 text-sm text-text"
+              className="h-11 rounded-sm border border-border bg-base px-2 text-base text-text sm:text-sm"
             >
               {SHOLAT_METHODS.map((option) => (
                 <option key={option.id} value={option.id}>
@@ -161,13 +156,13 @@ export function SholatClient() {
           </div>
 
           {view === "harian" && dayTimes ? (
-            <section aria-label="Jadwal harian" className="mt-4">
+            <section id="jadwal-panel" aria-label="Jadwal harian" className="mt-4">
               <div className="mb-3 flex items-center justify-between">
                 <button
                   type="button"
                   onClick={() => setDayOffset((value) => value - 1)}
                   aria-label="Hari sebelumnya"
-                  className="motion-fade rounded-sm border border-border bg-base px-3 py-2 text-sm text-text hover:border-primary"
+                  className="motion-fade h-11 w-11 rounded-sm border border-border bg-base text-lg text-text hover:border-primary"
                 >
                   ‹
                 </button>
@@ -183,7 +178,7 @@ export function SholatClient() {
                   type="button"
                   onClick={() => setDayOffset((value) => value + 1)}
                   aria-label="Hari berikutnya"
-                  className="motion-fade rounded-sm border border-border bg-base px-3 py-2 text-sm text-text hover:border-primary"
+                  className="motion-fade h-11 w-11 rounded-sm border border-border bg-base text-lg text-text hover:border-primary"
                 >
                   ›
                 </button>
@@ -193,7 +188,7 @@ export function SholatClient() {
                 <button
                   type="button"
                   onClick={() => setDayOffset(0)}
-                  className="mb-3 w-full rounded-sm border border-border py-1.5 text-xs font-semibold text-primary"
+                  className="mb-3 w-full rounded-sm border border-border min-h-11 text-sm font-semibold text-primary"
                 >
                   Kembali ke hari ini
                 </button>
@@ -202,7 +197,9 @@ export function SholatClient() {
               <ul className="flex flex-col gap-2">
                 {PRAYER_KEYS.map((key) => {
                   const isNext =
-                    dayOffset === 0 && nextPrayer?.key === key && nextPrayer.at === dayTimes[key];
+                    dayOffset === 0 &&
+                    nextPrayer?.key === key &&
+                    nextPrayer.at.getTime() === dayTimes[key].getTime();
                   return (
                     <li
                       key={key}
@@ -214,6 +211,7 @@ export function SholatClient() {
                         className={`text-sm font-semibold ${isNext ? "text-primary" : "text-text"}`}
                       >
                         {PRAYER_LABELS[key]}
+                        {isNext ? <span className="font-normal"> · berikutnya</span> : null}
                       </span>
                       <span
                         className={`text-lg font-bold tabular-nums ${isNext ? "text-primary" : "text-text"}`}
@@ -228,13 +226,13 @@ export function SholatClient() {
           ) : null}
 
           {view === "bulanan" ? (
-            <section aria-label="Jadwal bulanan" className="mt-4">
+            <section id="jadwal-panel" aria-label="Jadwal bulanan" className="mt-4">
               <div className="mb-3 flex items-center justify-between">
                 <button
                   type="button"
                   onClick={() => setMonthOffset((value) => value - 1)}
                   aria-label="Bulan sebelumnya"
-                  className="motion-fade rounded-sm border border-border bg-base px-3 py-2 text-sm text-text hover:border-primary"
+                  className="motion-fade h-11 w-11 rounded-sm border border-border bg-base text-lg text-text hover:border-primary"
                 >
                   ‹
                 </button>
@@ -247,19 +245,26 @@ export function SholatClient() {
                   type="button"
                   onClick={() => setMonthOffset((value) => value + 1)}
                   aria-label="Bulan berikutnya"
-                  className="motion-fade rounded-sm border border-border bg-base px-3 py-2 text-sm text-text hover:border-primary"
+                  className="motion-fade h-11 w-11 rounded-sm border border-border bg-base text-lg text-text hover:border-primary"
                 >
                   ›
                 </button>
               </div>
 
-              <div className="overflow-x-auto rounded-sm border border-border">
+              <div
+                className="overflow-x-auto rounded-sm border border-border"
+                role="region"
+                aria-label="Tabel waktu sholat"
+                tabIndex={0}
+              >
                 <table className="w-full min-w-[560px] text-sm">
                   <thead>
                     <tr className="border-b border-border bg-surface text-left text-xs text-muted">
-                      <th className="px-3 py-2 font-semibold">Tgl</th>
+                      <th scope="col" className="px-3 py-2 font-semibold">
+                        Tgl
+                      </th>
                       {PRAYER_KEYS.map((key) => (
-                        <th key={key} className="px-3 py-2 text-right font-semibold">
+                        <th key={key} scope="col" className="px-3 py-2 text-right font-semibold">
                           {PRAYER_LABELS[key]}
                         </th>
                       ))}
@@ -390,7 +395,7 @@ function LocationPicker() {
           type="button"
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
-          className="motion-fade rounded-sm border border-border px-3 py-2 text-xs font-semibold text-text hover:border-primary"
+          className="motion-fade rounded-sm border border-border min-h-11 shrink-0 px-3 text-sm font-semibold text-text hover:border-primary"
         >
           {open ? "Tutup" : "Ganti lokasi"}
         </button>
@@ -402,12 +407,12 @@ function LocationPicker() {
             type="button"
             onClick={useGeolocation}
             disabled={geoState === "working"}
-            className="motion-fade mb-3 w-full rounded-sm bg-primary px-3 py-2.5 text-sm font-bold text-on-primary hover:opacity-90 disabled:opacity-50"
+            className="motion-fade mb-3 w-full rounded-sm bg-primary min-h-11 px-3 text-sm font-bold text-on-primary hover:opacity-90 disabled:opacity-50"
           >
             {geoState === "working" ? "Mendeteksi lokasi…" : "Gunakan lokasi saya"}
           </button>
           {geoState === "error" ? (
-            <p className="mb-3 text-xs text-red-400">
+            <p className="mb-3 text-sm text-danger" role="alert">
               Lokasi tidak tersedia. Pilih kota secara manual di bawah.
             </p>
           ) : null}
@@ -420,7 +425,7 @@ function LocationPicker() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Cari kota atau provinsi…"
-            className="h-10 w-full rounded-sm border border-border bg-canvas px-3 text-sm text-text outline-none placeholder:text-muted focus:border-primary"
+            className="h-11 w-full rounded-sm border border-border bg-canvas px-3 text-base text-text placeholder:text-muted sm:text-sm"
           />
 
           <ul className="mt-2 flex max-h-56 flex-col overflow-y-auto">
@@ -429,12 +434,12 @@ function LocationPicker() {
                 <button
                   type="button"
                   onClick={() => pick(city)}
-                  className="motion-fade flex w-full items-center justify-between rounded-sm px-3 py-2 text-left hover:bg-surface"
+                  className="motion-fade flex min-h-11 w-full items-center justify-between gap-3 rounded-sm px-3 text-left hover:bg-surface"
                 >
                   <span className="text-sm font-medium text-text">{city.name}</span>
                   <span className="text-xs text-muted">
                     {city.province} ·{" "}
-                    {city.timezone.split("/")[1]?.replace("_", " ") ?? city.timezone}
+                    {city.timezone.split("/")[1]?.replaceAll("_", " ") ?? city.timezone}
                   </span>
                 </button>
               </li>

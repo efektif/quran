@@ -4,12 +4,18 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 import { useHasHydrated, useQuranStore } from "../lib/store";
+import { Tabs } from "./Tabs";
 import type { JuzStart, SurahMeta } from "../lib/types";
 
 interface HomeClientProps {
   surahs: SurahMeta[];
   juzMap: JuzStart[];
 }
+
+const LIST_TABS = [
+  { value: "surah", label: "Surah" },
+  { value: "juz", label: "Juz" },
+] as const;
 
 export function HomeClient({ surahs, juzMap }: HomeClientProps) {
   const [tab, setTab] = useState<"surah" | "juz">("surah");
@@ -44,107 +50,97 @@ export function HomeClient({ surahs, juzMap }: HomeClientProps) {
 
   return (
     <div className="py-5">
-      {hydrated && lastViewed && lastViewedSurah ? (
-        <Link
-          href={`/surah/${lastViewed.surahNumber}/?ayat=${lastViewed.ayahNumber}`}
-          aria-label={`Lanjutkan membaca ${lastViewedSurah.englishName} ayat ${lastViewed.ayahNumber}`}
-          className="motion-fade mb-4 flex items-center gap-4 rounded-sm border-[3px] border-double border-gold/70 bg-primary-soft p-4"
-        >
-          <span className="rounded-sm bg-primary px-3 py-2 text-xs font-bold text-on-primary">
-            Lanjut
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold text-primary">Lanjutkan Membaca</span>
-            <span className="block text-xs text-muted">
-              {lastViewedSurah.englishName} / Ayat {lastViewed.ayahNumber}
-            </span>
-          </span>
-          <span className="font-arabic text-xl text-arabic">{lastViewedSurah.name}</span>
-        </Link>
-      ) : null}
-
-      {hydrated && weekAyahCount > 0 ? (
-        <p className="mb-3 text-xs text-muted italic">
-          {weekAyahCount} ayat dibaca dalam 7 hari terakhir.
-        </p>
-      ) : null}
-
-      <div
-        className="mb-0 flex items-center gap-1 rounded-t-sm border border-b-0 border-border bg-surface p-1"
-        role="tablist"
-        aria-label="Navigasi daftar"
-      >
-        {(["surah", "juz"] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={tab === value}
-            onClick={() => setTab(value)}
-            className={`motion-fade flex-1 rounded-sm border px-3 py-2 text-sm font-semibold ${
-              tab === value
-                ? "border-border bg-base text-text"
-                : "border-transparent text-muted hover:text-text"
-            }`}
+      <div className="resume-slot mb-4">
+        {hydrated && lastViewed && lastViewedSurah ? (
+          <Link
+            href={`/surah/${lastViewed.surahNumber}/?ayat=${lastViewed.ayahNumber}`}
+            aria-label={`Lanjutkan membaca ${lastViewedSurah.englishName} ayat ${lastViewed.ayahNumber}`}
+            className="motion-fade flex min-h-[5.75rem] items-center gap-4 rounded-sm border-[3px] border-double border-gold/70 bg-primary-soft px-4 py-3 hover:border-gold"
           >
-            {value === "surah" ? "Surah" : "Juz"}
-          </button>
-        ))}
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-bold text-primary">Lanjutkan membaca</span>
+              <span className="block truncate font-display text-base font-bold text-text">
+                {lastViewedSurah.englishName}, ayat {lastViewed.ayahNumber}
+              </span>
+              {weekAyahCount > 0 ? (
+                <span className="block text-xs text-muted">
+                  {weekAyahCount} ayat dibaca dalam 7 hari
+                </span>
+              ) : null}
+            </span>
+            <span lang="ar" dir="rtl" className="shrink-0 font-arabic text-xl text-arabic">
+              {lastViewedSurah.name}
+            </span>
+          </Link>
+        ) : null}
       </div>
 
-      {tab === "surah" ? (
-        <ul className="divide-y divide-border rounded-b-sm border border-border bg-base">
-          {surahs.map((surah) => (
-            <li key={surah.number}>
-              <Link
-                href={`/surah/${surah.number}/`}
-                aria-label={`Buka surah ${surah.englishName}`}
-                className="motion-fade flex items-center gap-3 px-4 py-3 hover:bg-surface"
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center border-[3px] border-double border-gold/70 font-display text-sm font-bold text-gold">
-                  {surah.number}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2 font-display text-base font-bold text-text">
-                    <span className="truncate">{surah.englishName}</span>
-                    {hydrated && bookmarkedSurahs.has(surah.number) ? (
-                      <span
-                        className="inline-block h-2 w-2 shrink-0 rounded-full bg-primary"
-                        title="Ada ayat tersimpan"
-                        aria-label="Ada ayat tersimpan"
-                      />
-                    ) : null}
+      <Tabs
+        id="daftar"
+        label="Navigasi daftar"
+        options={LIST_TABS}
+        value={tab}
+        onChange={setTab}
+        className="rounded-t-sm border-b-0"
+      />
+
+      <div role="tabpanel" id="daftar-panel" aria-labelledby={`daftar-tab-${tab}`}>
+        {tab === "surah" ? (
+          <ul className="divide-y divide-border rounded-b-sm border border-border bg-base">
+            {surahs.map((surah) => (
+              <li key={surah.number}>
+                <Link
+                  href={`/surah/${surah.number}/`}
+                  aria-label={`Buka surah ${surah.englishName}`}
+                  className="motion-fade flex items-center gap-3 px-4 py-3 hover:bg-surface"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center border-[3px] border-double border-gold/70 font-display text-sm font-bold text-gold-text">
+                    {surah.number}
                   </span>
-                  <span className="block text-xs text-muted">
-                    {surah.englishNameTranslation} · {surah.numberOfAyahs} ayat ·{" "}
-                    {surah.revelationType === "Meccan" ? "Makiyah" : "Madaniyah"}
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2 font-display text-base font-bold text-text">
+                      <span className="truncate">{surah.englishName}</span>
+                      {hydrated && bookmarkedSurahs.has(surah.number) ? (
+                        <span
+                          className="inline-block h-2 w-2 shrink-0 rounded-full bg-primary"
+                          role="img"
+                          title="Ada ayat tersimpan"
+                          aria-label="Ada ayat tersimpan"
+                        />
+                      ) : null}
+                    </span>
+                    <span className="block text-xs text-muted">
+                      {surah.numberOfAyahs} ayat ·{" "}
+                      {surah.revelationType === "Meccan" ? "Makiyah" : "Madaniyah"}
+                      <span className="hidden sm:inline"> · {surah.englishNameTranslation}</span>
+                    </span>
                   </span>
-                </span>
-                <span className="font-arabic shrink-0 text-xl text-primary">{surah.name}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <ul className="grid grid-cols-2 gap-px rounded-b-sm border border-border bg-border sm:grid-cols-3">
-          {juzMap.map((juz) => (
-            <li key={juz.juz} className="bg-base">
-              <Link
-                href={`/juz/${juz.juz}/`}
-                aria-label={`Buka juz ${juz.juz}, mulai dari ${juz.surahEnglishName} ayat ${juz.ayahNumber}`}
-                className="motion-fade block px-4 py-3 hover:bg-surface"
-              >
-                <span className="block font-display text-base font-bold text-primary">
-                  Juz {juz.juz}
-                </span>
-                <span className="mt-0.5 block truncate text-xs text-muted">
-                  {juz.surahEnglishName} : {juz.ayahNumber}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+                  <span className="font-arabic shrink-0 text-xl text-primary">{surah.name}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ul className="grid grid-cols-2 gap-px rounded-b-sm border border-border bg-border sm:grid-cols-3">
+            {juzMap.map((juz) => (
+              <li key={juz.juz} className="bg-base">
+                <Link
+                  href={`/juz/${juz.juz}/`}
+                  aria-label={`Buka juz ${juz.juz}, mulai dari ${juz.surahEnglishName} ayat ${juz.ayahNumber}`}
+                  className="motion-fade block px-4 py-3 hover:bg-surface"
+                >
+                  <span className="block font-display text-base font-bold text-primary">
+                    Juz {juz.juz}
+                  </span>
+                  <span className="mt-0.5 block truncate text-xs text-muted">
+                    {juz.surahEnglishName} {juz.ayahNumber}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
