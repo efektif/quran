@@ -2,6 +2,9 @@ services:
   web:
     build:
       context: .
+      args:
+        NEXT_PUBLIC_SUPPORT_PITI_URL: ${NEXT_PUBLIC_SUPPORT_PITI_URL:-}
+        NEXT_PUBLIC_SUPPORT_TELEGRAM_URL: ${NEXT_PUBLIC_SUPPORT_TELEGRAM_URL:-}
     image: quran:local
     ports:
       - "127.0.0.1:3101:80"

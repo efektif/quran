@@ -6,6 +6,9 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
+# Public support links, inlined into the static export (see .env.example).
+ARG NEXT_PUBLIC_SUPPORT_PITI_URL=""
+ARG NEXT_PUBLIC_SUPPORT_TELEGRAM_URL=""
 RUN pnpm build
 
 FROM nginx:alpine
