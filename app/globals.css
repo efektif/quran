@@ -139,6 +139,12 @@ html[data-resume] .resume-slot {
   min-height: 5.75rem;
 }
 
+/* Shortcut hints: the head script sets data-mac before first paint. */
+html:not([data-mac]) .key-mac,
+html[data-mac] .key-other {
+  display: none;
+}
+
 /* Pager mode: one ayah per screen, vertical snap. */
 .pager-scroll {
   scroll-snap-type: y mandatory;

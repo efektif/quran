@@ -118,7 +118,10 @@ test("a failed search index can be retried", async ({ page }) => {
   await expect(dialog.getByText("Pencarian teks gagal dimuat")).toBeVisible();
   await page.unroute("**/data/search-index.json");
   await dialog.getByRole("button", { name: "Coba lagi" }).click();
-  await expect(dialog.getByRole("option").first()).toBeVisible();
+  await expect(
+    dialog.getByRole("group", { name: "Ayat" }).getByRole("option").first(),
+  ).toBeVisible();
+  await expect(dialog.getByRole("combobox")).toBeFocused();
 });
 
 test("audio retry requests the file again and the player can be closed", async ({ page }) => {

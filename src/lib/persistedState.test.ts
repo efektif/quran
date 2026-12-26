@@ -23,6 +23,14 @@ describe("sanitizePersistedState", () => {
     ).toEqual({ readingMode: "pager", enTranslation: null });
   });
 
+  it("keeps hidden translations only when there is one to restore", () => {
+    const hiddenTranslations = { id: null, en: "en.sahih" };
+    expect(sanitizePersistedState({ hiddenTranslations })).toEqual({ hiddenTranslations });
+    for (const bad of [{ id: null, en: null }, { id: "x", en: null }, "id.indonesian"]) {
+      expect(sanitizePersistedState({ hiddenTranslations: bad })).toEqual({});
+    }
+  });
+
   it("filters bad bookmarks without losing the good ones", () => {
     const good = { surah: 18, ayah: 3, createdAt: 1 };
     expect(

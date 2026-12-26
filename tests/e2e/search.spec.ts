@@ -2,7 +2,10 @@ import { expect, test } from "@playwright/test";
 
 test("search overlay opens via keyboard and navigates to a match", async ({ page }) => {
   await page.goto("/");
-  await page.locator("main").getByRole("link", { name: /jadwal sholat/i }).waitFor();
+  await page
+    .locator("main")
+    .getByRole("link", { name: /jadwal sholat/i })
+    .waitFor();
   const dismiss = page.getByRole("button", { name: "Tutup pengingat" });
   if (await dismiss.isVisible().catch(() => false)) await dismiss.click();
 
@@ -26,7 +29,10 @@ test("search overlay opens via keyboard and navigates to a match", async ({ page
 
 test("search matches Arabic queries against the normalized text", async ({ page }) => {
   await page.goto("/");
-  await page.locator("main").getByRole("link", { name: /jadwal sholat/i }).waitFor();
+  await page
+    .locator("main")
+    .getByRole("link", { name: /jadwal sholat/i })
+    .waitFor();
   const dismiss = page.getByRole("button", { name: "Tutup pengingat" });
   if (await dismiss.isVisible().catch(() => false)) await dismiss.click();
 
@@ -36,7 +42,10 @@ test("search matches Arabic queries against the normalized text", async ({ page 
   await dialog.getByRole("combobox", { name: "Cari ayat" }).fill("الْكَهْفِ");
   const firstOption = dialog.getByRole("option").first();
   await expect(firstOption).toBeVisible();
-  await expect(firstOption).toContainText("Al-Kahf 18:");
+  await expect(firstOption).toContainText("18. Al-Kahf");
+  await expect(
+    dialog.getByRole("group", { name: "Ayat" }).getByRole("option").first(),
+  ).toContainText("Al-Kahf 18:");
 
   await page.keyboard.press("Escape");
   await expect(dialog).not.toBeVisible();
@@ -44,7 +53,10 @@ test("search matches Arabic queries against the normalized text", async ({ page 
 
 test("search reports an empty state for unknown queries", async ({ page }) => {
   await page.goto("/");
-  await page.locator("main").getByRole("link", { name: /jadwal sholat/i }).waitFor();
+  await page
+    .locator("main")
+    .getByRole("link", { name: /jadwal sholat/i })
+    .waitFor();
   const dismiss = page.getByRole("button", { name: "Tutup pengingat" });
   if (await dismiss.isVisible().catch(() => false)) await dismiss.click();
 

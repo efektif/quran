@@ -1,9 +1,14 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
-import { SUPPORT_PITI_URL, SUPPORT_TELEGRAM_URL } from "../lib/support";
+import {
+  isSupportAvailable,
+  SUPPORT_OPEN_EVENT,
+  SUPPORT_PITI_URL,
+  SUPPORT_TELEGRAM_URL,
+} from "../lib/support";
 
 /**
  * A click on the backdrop targets the dialog element itself. Pointer-only extra:
@@ -31,7 +36,13 @@ export function SiteFooter() {
     };
   }, []);
 
-  if (pathname.startsWith("/surah/") || pathname.startsWith("/juz/")) return null;
+  useEffect(() => {
+    const open = () => dialogRef.current?.showModal();
+    window.addEventListener(SUPPORT_OPEN_EVENT, open);
+    return () => window.removeEventListener(SUPPORT_OPEN_EVENT, open);
+  }, []);
+
+  if (!isSupportAvailable(pathname)) return null;
 
   const close = () => dialogRef.current?.close();
 

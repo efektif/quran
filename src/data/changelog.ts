@@ -6,6 +6,14 @@ export type ChangelogRelease = {
 /** User-facing releases, newest first. Sourced from git history and CHANGELOG.md. */
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    date: "2026-12-26",
+    items: [
+      "Pencarian baru: tekan Ctrl+K atau ⌘K untuk langsung ke surah, ayat (Al-Baqarah 282), atau juz (juz 30).",
+      "Ganti mode bacaan, tema, dan terjemahan, atau buka ayat acak langsung dari pencarian.",
+      "Bacaan terakhir dan bookmark langsung muncul saat pencarian dibuka.",
+    ],
+  },
+  {
     date: "2026-12-25",
     items: [
       "Tautan ayat, bookmark, pencarian, dan Lanjutkan membaca kini langsung membuka ayat yang dituju.",

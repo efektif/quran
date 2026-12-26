@@ -66,11 +66,15 @@ export function SiteHeader() {
           type="button"
           onClick={openSearchOverlay}
           aria-label="Cari ayat atau surah"
-          aria-keyshortcuts="/ Control+K"
-          title="Cari ( / )"
-          className={iconButtonClass}
+          aria-keyshortcuts="/ Control+K Meta+K"
+          className="motion-fade flex h-11 w-11 shrink-0 items-center justify-center gap-2 rounded-sm text-sm font-medium text-on-chrome/90 hover:bg-on-chrome/10 hover:text-on-chrome sm:mx-1 sm:h-9 sm:w-auto sm:border sm:border-on-chrome/50 sm:px-2.5"
         >
           <SearchIcon />
+          <span className="hidden sm:inline">Cari</span>
+          <kbd aria-hidden className="hidden font-sans text-xs text-on-chrome/80 sm:inline">
+            <span className="key-mac">⌘K</span>
+            <span className="key-other">Ctrl K</span>
+          </kbd>
         </button>
 
         <button
@@ -203,7 +207,9 @@ function SettingsMenu() {
                 Pintasan satu tombol
               </label>
               <p className="px-3 text-xs leading-5 text-muted">
-                J / K: ayat berikutnya / sebelumnya. Garis miring ( / ): cari.
+                J / K: ayat berikutnya / sebelumnya. Garis miring ( / ): cari.{" "}
+                <span className="key-mac">⌘K</span>
+                <span className="key-other">Ctrl K</span> selalu membuka pencarian.
               </p>
             </MenuSection>
           </div>

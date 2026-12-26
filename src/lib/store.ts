@@ -20,6 +20,11 @@ export interface LastViewed {
   timestamp: number;
 }
 
+export interface HiddenTranslations {
+  id: string | null;
+  en: string | null;
+}
+
 export interface SholatLocation {
   label: string;
   latitude: number;
@@ -39,6 +44,11 @@ interface QuranState {
   /** Active English translation identifier; null hides it. */
   enTranslation: string | null;
   setEnTranslation: (id: string | null) => void;
+
+  /** What toggleTranslations last hid, so showing them again restores the choice. */
+  hiddenTranslations: HiddenTranslations | null;
+  /** Hide every translation, or bring back the ones hidden last. */
+  toggleTranslations: () => void;
 
   readingMode: ReadingMode;
   setReadingMode: (mode: ReadingMode) => void;
@@ -71,6 +81,8 @@ interface QuranState {
   setKeyboardShortcuts: (value: boolean) => void;
 }
 
+const DEFAULT_ID_TRANSLATION = "id.indonesian";
+
 export const STORE_STORAGE_KEY = "quran-store";
 
 export const useQuranStore = create<QuranState>()(
@@ -80,11 +92,26 @@ export const useQuranStore = create<QuranState>()(
       theme: "light",
       setTheme: (theme) => set({ theme }),
 
-      idTranslation: "id.indonesian",
+      idTranslation: DEFAULT_ID_TRANSLATION,
       setIdTranslation: (idTranslation) => set({ idTranslation }),
 
       enTranslation: null,
       setEnTranslation: (enTranslation) => set({ enTranslation }),
+
+      hiddenTranslations: null,
+      toggleTranslations: () => {
+        const { idTranslation: id, enTranslation: en, hiddenTranslations } = get();
+        if (id !== null || en !== null) {
+          set({ idTranslation: null, enTranslation: null, hiddenTranslations: { id, en } });
+          return;
+        }
+        const restored = hiddenTranslations ?? { id: DEFAULT_ID_TRANSLATION, en: null };
+        set({
+          idTranslation: restored.id,
+          enTranslation: restored.en,
+          hiddenTranslations: null,
+        });
+      },
 
       readingMode: "mushaf",
       setReadingMode: (readingMode) => set({ readingMode }),

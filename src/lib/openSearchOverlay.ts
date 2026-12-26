@@ -6,3 +6,6 @@ export function openSearchOverlay(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new Event(SEARCH_OPEN_EVENT));
 }
+
+/** Fired when search picks the page already open, so the reader returns to its ayah. */
+export const REVISIT_EVENT = "quran:revisit";

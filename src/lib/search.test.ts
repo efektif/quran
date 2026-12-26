@@ -1,7 +1,14 @@
 import { SURAH_INDEX } from "../data/surah-index";
+import { SURAH_NAMES_ID } from "../data/surah-names-id";
 import { describe, expect, it } from "vitest";
 
-import { filterSearchIndex, makeSnippet, matchSurahs } from "./search";
+import {
+  filterSearchIndex,
+  findOutOfRangeSurah,
+  makeSnippet,
+  matchJuz,
+  matchSurahs,
+} from "./search";
 import type { SearchIndexEntry } from "./types";
 
 const entries: SearchIndexEntry[] = [
@@ -129,6 +136,63 @@ describe("matchSurahs", () => {
 
   it("does not mistake content words for surah names", () => {
     expect(names("Allah")).toEqual([]);
-    expect(names("الكهف")).toEqual([]);
+    expect(names("الله")).toEqual([]);
+  });
+
+  it("jumps to an ayah of a named surah", () => {
+    for (const query of [
+      "Al-Baqarah 282",
+      "al baqara:282",
+      "surah al-baqarah ayat 282",
+      "QS 2:282",
+      "2.282",
+      "البقرة ٢٨٢",
+      "٢:٢٨٢",
+    ]) {
+      expect(names(query)[0], query).toBe("2:282");
+    }
+    expect(names("yasin 1")).toEqual(["36:1"]);
+    expect(names("36:1")).toEqual(["36:1"]);
+  });
+
+  it("finds surahs by Arabic name and by Indonesian or English meaning", () => {
+    expect(names("الْكَهْفِ")).toEqual(["18:"]);
+    expect(names("سورة يس")).toEqual(["36:"]);
+    expect(names("sapi betina")).toEqual(["2:"]);
+    expect(names("lebah")).toEqual(["16:"]);
+    expect(names("the cave")).toEqual(["18:"]);
+    expect(names("cave")).toEqual(["18:"]);
+  });
+
+  it("puts an exact name before longer ones", () => {
+    expect(names("nas")[0]).toBe("114:");
+    expect(names("an-nasr")[0]).toBe("110:");
+  });
+
+  it("finds every surah by its own names", () => {
+    for (const surah of SURAH_INDEX) {
+      const [latin] = SURAH_NAMES_ID[surah.number - 1];
+      for (const name of [surah.englishName, latin, surah.name]) {
+        expect(names(name), name).toContain(`${surah.number}:`);
+      }
+    }
+  });
+});
+
+describe("findOutOfRangeSurah", () => {
+  it("names the surah only when the ayah does not exist", () => {
+    expect(findOutOfRangeSurah(SURAH_INDEX, "2:287")?.number).toBe(2);
+    expect(findOutOfRangeSurah(SURAH_INDEX, "yasin 99")?.number).toBe(36);
+    expect(findOutOfRangeSurah(SURAH_INDEX, "2:286")).toBeNull();
+    expect(findOutOfRangeSurah(SURAH_INDEX, "sabar")).toBeNull();
+  });
+});
+
+describe("matchJuz", () => {
+  it("lists the typed juz first and rejects others", () => {
+    expect(matchJuz("juz 30")).toEqual([30]);
+    expect(matchJuz("Juz 3")).toEqual([3, 30]);
+    expect(matchJuz("juz")).toHaveLength(30);
+    for (const query of ["juz 0", "juz 31", "30", "juzur"]) expect(matchJuz(query)).toEqual([]);
   });
 });

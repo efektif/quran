@@ -57,9 +57,10 @@ export const viewport: Viewport = {
 /**
  * Applies the persisted theme before first paint. Light paper is the
  * default, so only an explicit "dark" choice flips the attribute. Also flags
- * a saved reading position so the home page can reserve the resume card.
+ * a saved reading position so the home page can reserve the resume card, and
+ * Apple keyboards so shortcut hints show the right key without a layout shift.
  */
-const themeBootstrap = `(function(){try{var s=JSON.parse(localStorage.getItem("quran-store")||"{}");var t=s.state&&s.state.theme;document.documentElement.dataset.theme=t==="dark"?"dark":"light";if(s.state&&s.state.lastViewed)document.documentElement.dataset.resume="1";}catch(e){document.documentElement.dataset.theme="light";}})();`;
+const themeBootstrap = `(function(){if(/Mac|iPhone|iPad/.test(navigator.platform))document.documentElement.dataset.mac="1";try{var s=JSON.parse(localStorage.getItem("quran-store")||"{}");var t=s.state&&s.state.theme;document.documentElement.dataset.theme=t==="dark"?"dark":"light";if(s.state&&s.state.lastViewed)document.documentElement.dataset.resume="1";}catch(e){document.documentElement.dataset.theme="light";}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

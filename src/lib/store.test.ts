@@ -113,4 +113,21 @@ describe("quran store", () => {
     });
     expect(useQuranStore.getState().location?.timezone).toBe("Asia/Jakarta");
   });
+
+  it("hides translations and restores the same ones", () => {
+    useQuranStore.setState({ idTranslation: null, enTranslation: "en.asad" });
+    useQuranStore.getState().toggleTranslations();
+    expect(useQuranStore.getState()).toMatchObject({ idTranslation: null, enTranslation: null });
+    useQuranStore.getState().toggleTranslations();
+    expect(useQuranStore.getState()).toMatchObject({
+      idTranslation: null,
+      enTranslation: "en.asad",
+    });
+  });
+
+  it("shows the default translation when none was hidden here", () => {
+    useQuranStore.setState({ idTranslation: null, enTranslation: null, hiddenTranslations: null });
+    useQuranStore.getState().toggleTranslations();
+    expect(useQuranStore.getState().idTranslation).toBe("id.indonesian");
+  });
 });

@@ -22,3 +22,15 @@ export const SUPPORT_PITI_URL = trustedUrl(process.env.NEXT_PUBLIC_SUPPORT_PITI_
 
 export const SUPPORT_TELEGRAM_URL =
   trustedUrl(process.env.NEXT_PUBLIC_SUPPORT_TELEGRAM_URL, "t.me") ?? DEFAULT_TELEGRAM_URL;
+
+/** Support never shows next to the ayat, so reading pages do not offer it. */
+export function isSupportAvailable(pathname: string): boolean {
+  return !pathname.startsWith("/surah/") && !pathname.startsWith("/juz/");
+}
+
+/** DOM event the SiteFooter listens for to open the support dialog. */
+export const SUPPORT_OPEN_EVENT = "quran:open-support";
+
+export function openSupportDialog(): void {
+  window.dispatchEvent(new Event(SUPPORT_OPEN_EVENT));
+}

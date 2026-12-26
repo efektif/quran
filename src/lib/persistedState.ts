@@ -34,13 +34,22 @@ function isTranslation(language: "id" | "en") {
     TRANSLATION_SOURCES.some((s) => s.language === language && s.identifier === value);
 }
 
+const isIdTranslation = isTranslation("id");
+const isEnTranslation = isTranslation("en");
+
 const isBoolean = (value: unknown) => typeof value === "boolean";
 
 const VALIDATORS: Record<string, (value: unknown) => boolean> = {
   theme: (v) => v === "dark" || v === "light",
   readingMode: (v) => v === "pager" || v === "mushaf",
-  idTranslation: isTranslation("id"),
-  enTranslation: isTranslation("en"),
+  idTranslation: isIdTranslation,
+  enTranslation: isEnTranslation,
+  hiddenTranslations: (v) =>
+    v === null ||
+    (isDict(v) &&
+      isIdTranslation(v.id) &&
+      isEnTranslation(v.en) &&
+      (v.id !== null || v.en !== null)),
   lastViewed: (v) =>
     v === null ||
     (isDict(v) &&
