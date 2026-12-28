@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, type RefObject } from "react";
 
 import { useAudioPlayer } from "../lib/audio";
 import { BISMILLAH_TRANSLITERATION } from "../lib/constants";
@@ -28,23 +28,21 @@ const BISMILLAH_ARABIC = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ �
 export function SurahReader({ surah, prev, next }: SurahReaderProps) {
   const hydrated = useHasHydrated();
   const readingMode = useQuranStore((state) => state.readingMode);
-  const setLastViewed = useQuranStore((state) => state.setLastViewed);
-  const logAyahRead = useQuranStore((state) => state.logAyahRead);
+
+  // The Scroll toolbar follows the recorded position. Mushaf has no such
+  // toolbar, so it stays constant there and scrolling does not re-render.
+  const currentIndex = useQuranStore((state) =>
+    state.readingMode === "pager" && state.lastViewed?.surahNumber === surah.number
+      ? getInitialVerseIndex(state.lastViewed.ayahNumber, surah.ayahs.length)
+      : 0,
+  );
 
   const audio = useAudioPlayer(surah.number, surah.numberOfAyahs);
-
-  const [startAyah, setStartAyah] = useState<number | null>(null);
-  const initialIndex = getInitialVerseIndex(startAyah ?? 1, surah.ayahs.length);
-  const [currentIndex, setCurrentIndex] = useState(0);
 
   const pagerRef = useRef<HTMLDivElement>(null);
   // Live reading position (0-based). A ref, so mode switches and shortcuts
   // read the latest value; surah.ayahs.length is the Scroll end page.
   const positionRef = useRef(0);
-
-  const handleAyatChange = useCallback((ayat: number) => {
-    setStartAyah(ayat);
-  }, []);
 
   const scrollToIndex = useCallback(
     (index: number, behavior: ScrollBehavior = "auto") => {
@@ -56,79 +54,6 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
     },
     [readingMode, surah.number],
   );
-
-  const markViewed = useCallback(
-    (ayahNumber: number) => {
-      setLastViewed(surah.number, ayahNumber);
-      logAyahRead(surah.number, ayahNumber, new Date().toLocaleDateString("en-CA"));
-    },
-    [surah.number, setLastViewed, logAyahRead],
-  );
-
-  // Requested ayah (deep link, resume, search). Wait for both store hydration
-  // and query-param sync so saved reading mode and ?ayat= settle together.
-  useEffect(() => {
-    if (!hydrated || startAyah === null) return;
-    positionRef.current = initialIndex;
-    setCurrentIndex(initialIndex);
-    markViewed(initialIndex + 1);
-  }, [hydrated, startAyah, initialIndex, markViewed]);
-
-  // Bring the position into view on load, on a new ?ayat= and on mode switch.
-  useEffect(() => {
-    if (!hydrated || startAyah === null || positionRef.current === 0) return;
-    const index = positionRef.current;
-    scrollToIndex(index);
-    // The Arabic face can still be loading and reflow the text above; settle
-    // once it is in, unless the reader has already moved on.
-    let cancelled = false;
-    void document.fonts?.ready.then(() => {
-      if (!cancelled && positionRef.current === index) scrollToIndex(index);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [hydrated, startAyah, initialIndex, scrollToIndex]);
-
-  // Jumping again to the ayah already in the URL is not a navigation.
-  useEffect(() => {
-    if (!hydrated) return;
-    const onRevisit = () => {
-      positionRef.current = initialIndex;
-      scrollToIndex(initialIndex);
-    };
-    window.addEventListener(REVISIT_EVENT, onRevisit);
-    return () => window.removeEventListener(REVISIT_EVENT, onRevisit);
-  }, [hydrated, initialIndex, scrollToIndex]);
-
-  // Track the ayah being read. Pager watches the viewport's center line, so
-  // ayat taller than the screen count too; mushaf takes the topmost ayah in a
-  // band below the sticky header.
-  useEffect(() => {
-    if (!hydrated) return;
-    const pager = readingMode === "pager";
-    const visible = new Set<number>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const index = Number((entry.target as HTMLElement).dataset.index);
-          if (entry.isIntersecting) visible.add(index);
-          else visible.delete(index);
-        }
-        if (visible.size === 0) return;
-        const index = Math.min(...visible);
-        positionRef.current = index;
-        if (index >= surah.ayahs.length) return;
-        if (pager) setCurrentIndex(index);
-        markViewed(index + 1);
-      },
-      pager
-        ? { root: pagerRef.current, rootMargin: "-50% 0px -50% 0px" }
-        : { rootMargin: "-100px 0px -60% 0px" },
-    );
-    document.querySelectorAll("[data-ayah-block]").forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
-  }, [hydrated, readingMode, markViewed, surah.ayahs.length]);
 
   // Pager: let audio (auto-)advance drive the feed. Only audio-position
   // changes scroll the list — a user swipe that changes the position must
@@ -195,17 +120,25 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
 
   // Keep useSearchParams() isolated behind its own Suspense boundary so the
   // surah title, Arabic verses, and Indonesian translation prerender cleanly.
-  const querySync = (
+  // Nothing records progress until this mounts: that takes the saved reading
+  // mode (hydrated) and a resolved ?ayat= (Suspense).
+  const positionTracker = hydrated ? (
     <Suspense fallback={null}>
-      <AyatQuerySync onChange={handleAyatChange} />
+      <ReadingPositionTracker
+        surahNumber={surah.number}
+        verseCount={surah.ayahs.length}
+        pagerRef={pagerRef}
+        positionRef={positionRef}
+        scrollToIndex={scrollToIndex}
+      />
     </Suspense>
-  );
+  ) : null;
 
   if (readingMode === "pager") {
-    const currentAyah = surah.ayahs[Math.min(currentIndex, surah.ayahs.length - 1)];
+    const currentAyah = surah.ayahs[currentIndex];
     return (
       <>
-        {querySync}
+        {positionTracker}
         <div className="fixed inset-x-0 top-[var(--header-h)] bottom-0 flex flex-col">
           <div className="mx-auto w-full max-w-3xl px-4">
             <SurahTitle surah={surah}>
@@ -259,7 +192,7 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
 
   return (
     <>
-      {querySync}
+      {positionTracker}
       <div>
         <div className="border-b border-border">
           <SurahTitle surah={surah}>
@@ -294,13 +227,98 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
   );
 }
 
-function AyatQuerySync({ onChange }: { onChange: (ayat: number) => void }) {
-  const searchParams = useSearchParams();
-  const raw = searchParams.get("ayat");
+interface ReadingPositionTrackerProps {
+  surahNumber: number;
+  verseCount: number;
+  pagerRef: RefObject<HTMLDivElement | null>;
+  positionRef: RefObject<number>;
+  scrollToIndex: (index: number, behavior?: ScrollBehavior) => void;
+}
 
+/**
+ * Opens the ayah in ?ayat= and records reading progress from there. Both live
+ * here so progress cannot be observed before the requested ayah is known.
+ */
+function ReadingPositionTracker({
+  surahNumber,
+  verseCount,
+  pagerRef,
+  positionRef,
+  scrollToIndex,
+}: ReadingPositionTrackerProps) {
+  const readingMode = useQuranStore((state) => state.readingMode);
+  const setLastViewed = useQuranStore((state) => state.setLastViewed);
+  const logAyahRead = useQuranStore((state) => state.logAyahRead);
+  const requestedAyah = Number(useSearchParams().get("ayat") ?? "1");
+  const initialIndex = getInitialVerseIndex(requestedAyah, verseCount);
+
+  const markViewed = useCallback(
+    (ayahNumber: number) => {
+      setLastViewed(surahNumber, ayahNumber);
+      logAyahRead(surahNumber, ayahNumber, new Date().toLocaleDateString("en-CA"));
+    },
+    [surahNumber, setLastViewed, logAyahRead],
+  );
+
+  // Requested ayah (deep link, resume, search). Declared before the
+  // observer below, so the position is set and scrolled to before it starts.
   useEffect(() => {
-    onChange(Number(raw ?? "1"));
-  }, [raw, onChange]);
+    positionRef.current = initialIndex;
+    markViewed(initialIndex + 1);
+  }, [initialIndex, markViewed, positionRef]);
+
+  // Bring the position into view on load, on a new ?ayat= and on mode switch.
+  useEffect(() => {
+    if (positionRef.current === 0) return;
+    const index = positionRef.current;
+    scrollToIndex(index);
+    // The Arabic face can still be loading and reflow the text above; settle
+    // once it is in, unless the reader has already moved on.
+    let cancelled = false;
+    void document.fonts?.ready.then(() => {
+      if (!cancelled && positionRef.current === index) scrollToIndex(index);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialIndex, positionRef, scrollToIndex]);
+
+  // Jumping again to the ayah already in the URL is not a navigation.
+  useEffect(() => {
+    const onRevisit = () => {
+      positionRef.current = initialIndex;
+      scrollToIndex(initialIndex);
+    };
+    window.addEventListener(REVISIT_EVENT, onRevisit);
+    return () => window.removeEventListener(REVISIT_EVENT, onRevisit);
+  }, [initialIndex, positionRef, scrollToIndex]);
+
+  // Track the ayah being read. Pager watches the viewport's center line, so
+  // ayat taller than the screen count too; mushaf takes the topmost ayah in a
+  // band below the sticky header.
+  useEffect(() => {
+    const pager = readingMode === "pager";
+    const visible = new Set<number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const index = Number((entry.target as HTMLElement).dataset.index);
+          if (entry.isIntersecting) visible.add(index);
+          else visible.delete(index);
+        }
+        if (visible.size === 0) return;
+        const index = Math.min(...visible);
+        positionRef.current = index;
+        if (index >= verseCount) return;
+        markViewed(index + 1);
+      },
+      pager
+        ? { root: pagerRef.current, rootMargin: "-50% 0px -50% 0px" }
+        : { rootMargin: "-100px 0px -60% 0px" },
+    );
+    document.querySelectorAll("[data-ayah-block]").forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
+  }, [readingMode, markViewed, pagerRef, positionRef, verseCount]);
 
   return null;
 }

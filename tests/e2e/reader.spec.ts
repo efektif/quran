@@ -27,6 +27,32 @@ test("deep link opens the requested ayah in scroll mode", async ({ page }) => {
   await expect(page.getByText("282 / 286", { exact: true })).toBeVisible();
 });
 
+for (const readingMode of ["mushaf", "pager"]) {
+  test(`deep link never records another ayah first in ${readingMode} mode`, async ({ page }) => {
+    await seed(page, { readingMode });
+    await page.addInitScript(() => {
+      const recorded: number[] = [];
+      Object.assign(window, { recorded });
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "quran-store") {
+          const ayah = JSON.parse(value).state?.lastViewed?.ayahNumber;
+          if (ayah !== undefined) recorded.push(ayah);
+        }
+        setItem.call(this, key, value);
+      };
+    });
+    await page.goto("/surah/2/?ayat=255");
+    await expect.poll(() => lastViewedAyah(page)).toBe(255);
+    await page.evaluate(() => document.fonts.ready);
+    const recorded = await page.evaluate(
+      () => (window as unknown as { recorded: number[] }).recorded,
+    );
+    expect(recorded[0]).toBe(255);
+    expect(recorded).not.toContain(1);
+  });
+}
+
 test("a search jump within the open surah moves to the new ayah", async ({ page }) => {
   await page.goto("/surah/2/?ayat=5");
   await expect(page.locator("#ayah-2-5")).toBeInViewport();

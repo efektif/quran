@@ -75,7 +75,9 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
 - Ayat prerender in mushaf defaults for SSR/SEO (`useSearchParams()` stays
   inside its own `<Suspense fallback={null}>` child); effects that scroll to
   `?ayat=`, observe reading position, or apply saved preferences wait for
-  `hydrated`, and `?ayat=` can change without a remount.
+  `hydrated`, and `?ayat=` can change without a remount. Positioning and
+  progress recording live together in that Suspense child
+  (`ReadingPositionTracker`), so nothing is recorded before `?ayat=` resolves.
 - New persisted store fields need a validator in `src/lib/persistedState.ts`,
   otherwise they are dropped on load.
 - Support/sedekah UI never appears on `/surah/*` or `/juz/*`, never opens by
