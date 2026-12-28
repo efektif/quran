@@ -72,8 +72,10 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
 
 ## Reader invariants
 
-- Ayat render only after store hydration, so any effect that touches them
-  must depend on `hydrated`; `?ayat=` can also change without a remount.
+- Ayat prerender in mushaf defaults for SSR/SEO (`useSearchParams()` stays
+  inside its own `<Suspense fallback={null}>` child); effects that scroll to
+  `?ayat=`, observe reading position, or apply saved preferences wait for
+  `hydrated`, and `?ayat=` can change without a remount.
 - New persisted store fields need a validator in `src/lib/persistedState.ts`,
   otherwise they are dropped on load.
 - Support/sedekah UI never appears on `/surah/*` or `/juz/*`, never opens by

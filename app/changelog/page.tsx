@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 
 import { CHANGELOG_RELEASES } from "../../src/data/changelog";
+import { buildPageMetadata } from "../../src/lib/seo";
 
-export const metadata: Metadata = {
+const DESCRIPTION = "Riwayat pembaruan aplikasi Al-Quran.";
+
+export const metadata: Metadata = buildPageMetadata({
   title: "Changelog",
-  description: "Riwayat pembaruan aplikasi Al-Quran.",
-};
+  description: DESCRIPTION,
+  path: "/changelog/",
+  ogTitle: "Changelog — Al-Quran",
+});
 
 export default function ChangelogPage() {
   return (

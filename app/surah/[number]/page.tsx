@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
 
-import { SurahReader, SurahReaderSkeleton } from "../../../src/components/SurahReader";
-import { getSurah, isValidSurahNumber } from "../../../src/lib/quran";
+import { JsonLd } from "../../../src/components/JsonLd";
+import { SurahReader } from "../../../src/components/SurahReader";
 import { SURAH_INDEX } from "../../../src/data/surah-index";
+import { getSurah, isValidSurahNumber } from "../../../src/lib/quran";
+import { buildBreadcrumbJsonLd, buildPageMetadata, buildSurahSeo } from "../../../src/lib/seo";
 
 interface SurahPageProps {
   params: Promise<{ number: string }>;
@@ -18,11 +19,13 @@ export async function generateMetadata({ params }: SurahPageProps): Promise<Meta
   const { number } = await params;
   const surahNumber = Number(number);
   if (!isValidSurahNumber(surahNumber)) return { title: "Surah tidak ditemukan" };
-  const meta = SURAH_INDEX[surahNumber - 1];
-  return {
-    title: `${meta.englishName} (${meta.name})`,
-    description: `Surah ${meta.englishName} — ${meta.englishNameTranslation}, ${meta.numberOfAyahs} ayat. Terjemahan Kemenag RI dan English.`,
-  };
+  const seo = buildSurahSeo(surahNumber);
+  return buildPageMetadata({
+    title: seo.title,
+    description: seo.description,
+    path: seo.path,
+    ogTitle: `${seo.title} — Al-Quran`,
+  });
 }
 
 export default async function SurahPage({ params }: SurahPageProps) {
@@ -30,14 +33,20 @@ export default async function SurahPage({ params }: SurahPageProps) {
   const surahNumber = Number(number);
   if (!isValidSurahNumber(surahNumber)) notFound();
 
-  const meta = SURAH_INDEX[surahNumber - 1];
+  const seo = buildSurahSeo(surahNumber);
   const surah = await getSurah(surahNumber);
   const prev = surahNumber > 1 ? SURAH_INDEX[surahNumber - 2] : null;
   const next = surahNumber < 114 ? SURAH_INDEX[surahNumber] : null;
 
   return (
-    <Suspense fallback={<SurahReaderSkeleton surah={meta} />}>
+    <>
+      <JsonLd
+        data={buildBreadcrumbJsonLd([
+          { name: "Al-Quran", path: "/" },
+          { name: `Surah ${seo.latin}`, path: seo.path },
+        ])}
+      />
       <SurahReader surah={surah} prev={prev ?? null} next={next ?? null} />
-    </Suspense>
+    </>
   );
 }

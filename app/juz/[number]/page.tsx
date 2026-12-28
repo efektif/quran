@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { JsonLd } from "../../../src/components/JsonLd";
 import { getJuzMap, getSurah } from "../../../src/lib/quran";
+import { buildBreadcrumbJsonLd, buildJuzSeo, buildPageMetadata } from "../../../src/lib/seo";
 import type { Ayah, SurahMeta } from "../../../src/lib/types";
 
 interface JuzPageProps {
@@ -17,7 +19,18 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: JuzPageProps): Promise<Metadata> {
   const { number } = await params;
-  return { title: `Juz ${number}` };
+  const juzNumber = Number(number);
+  if (!Number.isInteger(juzNumber) || juzNumber < 1 || juzNumber > 30) {
+    return { title: "Juz tidak ditemukan" };
+  }
+  const juzMap = await getJuzMap();
+  const seo = buildJuzSeo(juzNumber, juzMap);
+  return buildPageMetadata({
+    title: seo.title,
+    description: seo.description,
+    path: seo.path,
+    ogTitle: `${seo.title} — Al-Quran`,
+  });
 }
 
 export default async function JuzPage({ params }: JuzPageProps) {
@@ -48,6 +61,12 @@ export default async function JuzPage({ params }: JuzPageProps) {
 
   return (
     <div className="py-6">
+      <JsonLd
+        data={buildBreadcrumbJsonLd([
+          { name: "Al-Quran", path: "/" },
+          { name: `Juz ${juzNumber}`, path: `/juz/${juzNumber}/` },
+        ])}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div>
           <h1 className="font-display text-2xl font-bold text-text">Juz {juzNumber}</h1>

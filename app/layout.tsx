@@ -7,7 +7,8 @@ import { ServiceWorkerRegistrar } from "../src/components/ServiceWorkerRegistrar
 import { SiteFooter } from "../src/components/SiteFooter";
 import { SiteHeader } from "../src/components/SiteHeader";
 import { StoreHydrator } from "../src/components/StoreHydrator";
-import { SITE_URL } from "../src/lib/site";
+import { HOME_DESCRIPTION, HOME_TITLE } from "../src/lib/seo";
+import { DEFAULT_OG_IMAGE, SITE_NAME, SITE_URL } from "../src/lib/site";
 
 import "./globals.css";
 
@@ -29,17 +30,15 @@ const amiriQuran = Amiri_Quran({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "Al-Quran",
+    default: HOME_TITLE,
     template: "%s — Al-Quran",
   },
-  description:
-    "Baca Al-Quran dengan terjemahan Kemenag RI dan English, audio per ayat, bookmark, dan jadwal sholat.",
+  description: HOME_DESCRIPTION,
   openGraph: {
     type: "website",
-    siteName: "Al-Quran — Efektif",
+    siteName: SITE_NAME,
     locale: "id_ID",
-    url: "/",
-    images: [{ url: "/icons/icon-1024.png", width: 1024, height: 1024 }],
+    images: [DEFAULT_OG_IMAGE],
   },
   icons: {
     icon: "/icons/favicon-64.png",

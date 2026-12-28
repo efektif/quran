@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 
 import { useAudioPlayer } from "../lib/audio";
 import { BISMILLAH_TRANSLITERATION } from "../lib/constants";
@@ -30,18 +30,21 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
   const readingMode = useQuranStore((state) => state.readingMode);
   const setLastViewed = useQuranStore((state) => state.setLastViewed);
   const logAyahRead = useQuranStore((state) => state.logAyahRead);
-  const searchParams = useSearchParams();
 
   const audio = useAudioPlayer(surah.number, surah.numberOfAyahs);
 
-  const startAyah = Number(searchParams.get("ayat") ?? "1");
-  const initialIndex = getInitialVerseIndex(startAyah, surah.ayahs.length);
-  const [currentIndex, setCurrentIndex] = useState(initialIndex);
+  const [startAyah, setStartAyah] = useState<number | null>(null);
+  const initialIndex = getInitialVerseIndex(startAyah ?? 1, surah.ayahs.length);
+  const [currentIndex, setCurrentIndex] = useState(0);
 
   const pagerRef = useRef<HTMLDivElement>(null);
   // Live reading position (0-based). A ref, so mode switches and shortcuts
   // read the latest value; surah.ayahs.length is the Scroll end page.
-  const positionRef = useRef(initialIndex);
+  const positionRef = useRef(0);
+
+  const handleAyatChange = useCallback((ayat: number) => {
+    setStartAyah(ayat);
+  }, []);
 
   const scrollToIndex = useCallback(
     (index: number, behavior: ScrollBehavior = "auto") => {
@@ -62,18 +65,18 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
     [surah.number, setLastViewed, logAyahRead],
   );
 
-  // Requested ayah (deep link, resume, search). The ayat only render once the
-  // store is hydrated, so everything that touches them waits for that.
+  // Requested ayah (deep link, resume, search). Wait for both store hydration
+  // and query-param sync so saved reading mode and ?ayat= settle together.
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || startAyah === null) return;
     positionRef.current = initialIndex;
     setCurrentIndex(initialIndex);
     markViewed(initialIndex + 1);
-  }, [hydrated, initialIndex, markViewed]);
+  }, [hydrated, startAyah, initialIndex, markViewed]);
 
   // Bring the position into view on load, on a new ?ayat= and on mode switch.
   useEffect(() => {
-    if (!hydrated || positionRef.current === 0) return;
+    if (!hydrated || startAyah === null || positionRef.current === 0) return;
     const index = positionRef.current;
     scrollToIndex(index);
     // The Arabic face can still be loading and reflow the text above; settle
@@ -85,7 +88,7 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
     return () => {
       cancelled = true;
     };
-  }, [hydrated, initialIndex, scrollToIndex]);
+  }, [hydrated, startAyah, initialIndex, scrollToIndex]);
 
   // Jumping again to the ayah already in the URL is not a navigation.
   useEffect(() => {
@@ -190,93 +193,116 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
 
   const showBismillah = surah.number !== 1 && surah.number !== 9;
 
-  if (!hydrated) return <SurahReaderSkeleton surah={surah} />;
+  // Keep useSearchParams() isolated behind its own Suspense boundary so the
+  // surah title, Arabic verses, and Indonesian translation prerender cleanly.
+  const querySync = (
+    <Suspense fallback={null}>
+      <AyatQuerySync onChange={handleAyatChange} />
+    </Suspense>
+  );
 
   if (readingMode === "pager") {
     const currentAyah = surah.ayahs[Math.min(currentIndex, surah.ayahs.length - 1)];
     return (
-      <div className="fixed inset-x-0 top-[var(--header-h)] bottom-0 flex flex-col">
-        <div className="mx-auto w-full max-w-3xl px-4">
+      <>
+        {querySync}
+        <div className="fixed inset-x-0 top-[var(--header-h)] bottom-0 flex flex-col">
+          <div className="mx-auto w-full max-w-3xl px-4">
+            <SurahTitle surah={surah}>
+              <ReadingModeToggle />
+            </SurahTitle>
+          </div>
+
+          <div
+            ref={pagerRef}
+            data-testid="verse-list"
+            role="region"
+            aria-label={`Ayat ${surah.englishName}`}
+            tabIndex={0}
+            className="pager-scroll min-h-0 flex-1 overflow-y-auto focus-visible:-outline-offset-2"
+          >
+            {surah.ayahs.map((ayah, index) => (
+              <section
+                key={ayah.numberInSurah}
+                data-ayah-block
+                data-index={index}
+                className="pager-page mx-auto flex min-h-full w-full max-w-3xl flex-col px-4"
+                aria-label={`Ayat ${ayah.numberInSurah}`}
+              >
+                {index === 0 && showBismillah ? <Bismillah /> : null}
+                <AyahScrollCard ayah={ayah} />
+              </section>
+            ))}
+            <div
+              data-ayah-block
+              data-index={surah.ayahs.length}
+              className="pager-page mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center px-4"
+            >
+              <p className="py-4 text-center font-display text-lg font-bold text-text">
+                Tamat {surah.englishName}
+              </p>
+              <SurahNav prev={prev} next={next} />
+            </div>
+          </div>
+
+          <AyahToolbar
+            surah={surah}
+            ayah={currentAyah}
+            audioState={audio.stateFor(currentAyah.numberInSurah)}
+            onPlayAudio={() => audio.toggle(currentAyah.numberInSurah)}
+          />
+          <AudioPlayerBar audio={audio} surah={surah} docked />
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {querySync}
+      <div>
+        <div className="border-b border-border">
           <SurahTitle surah={surah}>
             <ReadingModeToggle />
           </SurahTitle>
         </div>
 
-        <div
-          ref={pagerRef}
-          data-testid="verse-list"
-          role="region"
-          aria-label={`Ayat ${surah.englishName}`}
-          tabIndex={0}
-          className="pager-scroll min-h-0 flex-1 overflow-y-auto focus-visible:-outline-offset-2"
-        >
+        {showBismillah ? <Bismillah /> : null}
+
+        <div className={`flex flex-col gap-4 ${showBismillah ? "" : "pt-4"}`}>
           {surah.ayahs.map((ayah, index) => (
-            <section
+            <div
               key={ayah.numberInSurah}
+              id={`ayah-${surah.number}-${ayah.numberInSurah}`}
               data-ayah-block
               data-index={index}
-              className="pager-page mx-auto flex min-h-full w-full max-w-3xl flex-col px-4"
-              aria-label={`Ayat ${ayah.numberInSurah}`}
             >
-              {index === 0 && showBismillah ? <Bismillah /> : null}
-              <AyahScrollCard ayah={ayah} />
-            </section>
+              <AyahCard
+                surah={surah}
+                ayah={ayah}
+                audioState={audio.stateFor(ayah.numberInSurah)}
+                onPlayAudio={() => audio.toggle(ayah.numberInSurah)}
+              />
+            </div>
           ))}
-          <div
-            data-ayah-block
-            data-index={surah.ayahs.length}
-            className="pager-page mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center px-4"
-          >
-            <p className="py-4 text-center font-display text-lg font-bold text-text">
-              Tamat {surah.englishName}
-            </p>
-            <SurahNav prev={prev} next={next} />
-          </div>
         </div>
 
-        <AyahToolbar
-          surah={surah}
-          ayah={currentAyah}
-          audioState={audio.stateFor(currentAyah.numberInSurah)}
-          onPlayAudio={() => audio.toggle(currentAyah.numberInSurah)}
-        />
-        <AudioPlayerBar audio={audio} surah={surah} docked />
+        <SurahNav prev={prev} next={next} />
+        <AudioPlayerBar audio={audio} surah={surah} />
       </div>
-    );
-  }
-
-  return (
-    <div>
-      <div className="border-b border-border">
-        <SurahTitle surah={surah}>
-          <ReadingModeToggle />
-        </SurahTitle>
-      </div>
-
-      {showBismillah ? <Bismillah /> : null}
-
-      <div className={`flex flex-col gap-4 ${showBismillah ? "" : "pt-4"}`}>
-        {surah.ayahs.map((ayah, index) => (
-          <div
-            key={ayah.numberInSurah}
-            id={`ayah-${surah.number}-${ayah.numberInSurah}`}
-            data-ayah-block
-            data-index={index}
-          >
-            <AyahCard
-              surah={surah}
-              ayah={ayah}
-              audioState={audio.stateFor(ayah.numberInSurah)}
-              onPlayAudio={() => audio.toggle(ayah.numberInSurah)}
-            />
-          </div>
-        ))}
-      </div>
-
-      <SurahNav prev={prev} next={next} />
-      <AudioPlayerBar audio={audio} surah={surah} />
-    </div>
+    </>
   );
+}
+
+function AyatQuerySync({ onChange }: { onChange: (ayat: number) => void }) {
+  const searchParams = useSearchParams();
+  const raw = searchParams.get("ayat");
+
+  useEffect(() => {
+    onChange(Number(raw ?? "1"));
+  }, [raw, onChange]);
+
+  return null;
 }
 
 function ReadingModeToggle() {
@@ -345,22 +371,6 @@ function SurahNav({ prev, next }: Pick<SurahReaderProps, "prev" | "next">) {
         <span />
       )}
     </nav>
-  );
-}
-
-/** Shown while the page or the stored preferences load; matches the reader's header. */
-export function SurahReaderSkeleton({ surah }: { surah: SurahMeta }) {
-  return (
-    <div>
-      <div className="border-b border-border">
-        <SurahTitle surah={surah}>
-          <span className="h-[46px]" />
-        </SurahTitle>
-      </div>
-      <p className="py-10 text-center text-sm text-muted" role="status">
-        Memuat ayat…
-      </p>
-    </div>
   );
 }
 
