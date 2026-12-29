@@ -12,6 +12,7 @@ import {
   type TranslationSource,
 } from "../data/translation-sources";
 import { openSearchOverlay } from "../lib/openSearchOverlay";
+import { syncLabel, useSyncStore } from "../lib/syncSettings";
 import { MoonIcon, SearchIcon, SettingsIcon, SunIcon } from "./icons";
 
 const NAV_ITEMS = [
@@ -176,6 +177,10 @@ function SettingsMenu() {
             onSelect={setEnTranslation}
           />
 
+          <MenuSection title="Sync & Perangkat">
+            <SyncLink onNavigate={() => setOpen(false)} />
+          </MenuSection>
+
           <MenuSection title="Offline">
             <button
               type="button"
@@ -225,6 +230,20 @@ function SettingsMenu() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function SyncLink({ onNavigate }: { onNavigate: () => void }) {
+  const label = useSyncStore(syncLabel);
+  return (
+    <Link
+      href="/sync/"
+      onClick={onNavigate}
+      className="motion-fade flex min-h-11 w-full items-center justify-between gap-3 rounded-sm border border-border px-3 text-sm font-medium hover:border-primary"
+    >
+      {label === null ? "Sinkronkan perangkatmu" : "Kelola sinkronisasi"}
+      {label === null ? null : <span className="text-xs text-muted">{label}</span>}
+    </Link>
   );
 }
 

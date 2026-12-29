@@ -1,0 +1,445 @@
+import { describe, expect, it } from "vitest";
+import { createStore } from "zustand/vanilla";
+
+import {
+  InMemoryRelay,
+  InMemoryRelayTransport,
+  LocalStorageSyncStorage,
+  MemorySyncStorage,
+  SyncEngine,
+  SyncError,
+  type SyncStorage,
+  type SyncTransport,
+} from "../../vendor/@efektif/sync";
+import { currentKhatamView } from "./khatam";
+import { createQuranState, type QuranState } from "./store";
+import { QuranSync } from "./sync";
+import { createSyncSettings } from "./syncSettings";
+
+const PASSPHRASE = "bismillah pagi hari";
+const FAST = { pollIntervalMs: 1, timeoutMs: 2_000 };
+const TODAY = "2026-12-29";
+const fails = (code: string) => expect.objectContaining({ name: "SyncError", code });
+
+function memoryStorage(): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
+  const entries = new Map<string, string>();
+  return {
+    getItem: (key) => entries.get(key) ?? null,
+    setItem: (key, value) => void entries.set(key, value),
+    removeItem: (key) => void entries.delete(key),
+  };
+}
+
+/** The real transport, with a switch for the network cable. */
+function cabled(transport: SyncTransport) {
+  const cable = { plugged: true };
+  const proxy = new Proxy(transport, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target);
+      if (typeof value !== "function") return value;
+      return async (...args: unknown[]) => {
+        if (!cable.plugged) throw new SyncError("network", "offline");
+        return value.apply(target, args);
+      };
+    },
+  });
+  return { cable, transport: proxy };
+}
+
+function world() {
+  const relay = new InMemoryRelay({
+    verifyAccountToken: async (token) => (token === "token-1" ? "account-1" : null),
+  });
+  const device = async (
+    initial: Partial<QuranState> = {},
+    storage: SyncStorage = new MemorySyncStorage(),
+  ) => {
+    const store = createStore(createQuranState);
+    store.setState(initial);
+    const settingsStorage = memoryStorage();
+    const { cable, transport } = cabled(new InMemoryRelayTransport(relay));
+    const open = () =>
+      QuranSync.open({
+        store,
+        settings: createSyncSettings(settingsStorage),
+        transport,
+        storage,
+      });
+    return { store, cable, transport, open, sync: await open() };
+  };
+  return { relay, device };
+}
+type Device = Awaited<ReturnType<ReturnType<typeof world>["device"]>>;
+
+async function pair(host: Device, guest: Device, name = "Ponsel") {
+  const offer = await host.sync.engine.createPairingInvite();
+  const join = await guest.sync.engine.joinPairingInvite(offer.qrPayload, name);
+  const request = await host.sync.engine.waitForPairingRequest(offer.pairingId, FAST);
+  expect(request).toMatchObject({ deviceName: name, sas: join.sas });
+  expect(join.sas).toMatch(/^\d{6}$/);
+  await host.sync.engine.approvePairing(request);
+  await guest.sync.completePairing(join, FAST);
+  await guest.sync.sync();
+}
+
+async function converge(...devices: Device[]) {
+  for (const { sync } of [...devices, ...devices]) await sync.sync();
+}
+
+const read = (device: Device, surah: number, ...ayat: number[]) => {
+  for (const ayah of ayat) {
+    device.store.getState().setLastViewed(surah, ayah);
+    device.store.getState().logAyahRead(surah, ayah, TODAY);
+  }
+};
+const saved = (device: Device) =>
+  device.store
+    .getState()
+    .bookmarks.map(({ surah, ayah }) => `${surah}:${ayah}`)
+    .sort();
+const position = (device: Device) => {
+  const { lastViewed } = device.store.getState();
+  return lastViewed && `${lastViewed.surahNumber}:${lastViewed.ayahNumber}`;
+};
+const khatam = (device: Device) => currentKhatamView(device.store.getState().khatams);
+
+async function twoDevices(first: Partial<QuranState> = {}, second: Partial<QuranState> = {}) {
+  const { relay, device } = world();
+  const a = await device(first);
+  const recoveryPhrase = await a.sync.create("Laptop");
+  await a.sync.sync();
+  const b = await device(second);
+  await pair(a, b);
+  await converge(a, b);
+  return { relay, device, a, b, recoveryPhrase };
+}
+
+describe("joining", () => {
+  it("joins what both devices already had", async () => {
+    const { a, b } = await twoDevices(
+      {
+        theme: "dark",
+        bookmarks: [
+          { surah: 2, ayah: 255, createdAt: 1_000 },
+          { surah: 18, ayah: 10, createdAt: 2_000 },
+        ],
+        lastViewed: { surahNumber: 2, ayahNumber: 5, timestamp: 5_000 },
+        khatams: { "1": [[1, 12]] },
+      },
+      {
+        bookmarks: [
+          { surah: 18, ayah: 10, createdAt: 9_000 },
+          { surah: 36, ayah: 1, createdAt: 3_000 },
+        ],
+        khatams: { "1": [[10, 20]] },
+      },
+    );
+    for (const device of [a, b]) {
+      expect(saved(device)).toEqual(["18:10", "2:255", "36:1"]);
+      expect(device.store.getState().theme).toBe("dark");
+      expect(device.store.getState().khatams).toEqual({ "1": [[1, 20]] });
+      expect(position(device)).toBe("2:5");
+    }
+    expect(b.store.getState().bookmarks).toEqual(a.store.getState().bookmarks);
+    expect(a.sync.engine.getState().pendingChanges).toBe(0);
+  });
+
+  it("keeps the newest position when the joining device read last", async () => {
+    const { a, b } = await twoDevices(
+      { lastViewed: { surahNumber: 2, ayahNumber: 5, timestamp: 5_000 } },
+      { lastViewed: { surahNumber: 67, ayahNumber: 3, timestamp: Date.now() + 60_000 } },
+    );
+    expect([position(a), position(b)]).toEqual(["67:3", "67:3"]);
+  });
+
+  it("restores everything from the recovery phrase", async () => {
+    const { device, a, recoveryPhrase } = await twoDevices();
+    expect(recoveryPhrase.split(" ")).toHaveLength(24);
+    a.store.getState().toggleBookmark(2, 255);
+    await a.sync.sync();
+    const tablet = await device();
+    await tablet.sync.restoreFromPhrase(recoveryPhrase.toUpperCase(), "Tablet");
+    await tablet.sync.sync();
+    expect(saved(tablet)).toEqual(["2:255"]);
+  });
+
+  it("does not let a rejected device in", async () => {
+    const { a, device } = await twoDevices();
+    const stranger = await device();
+    const offer = await a.sync.engine.createPairingInvite();
+    const join = await stranger.sync.engine.joinPairingInvite(offer.qrPayload, "Asing");
+    await a.sync.engine.waitForPairingRequest(offer.pairingId, FAST);
+    await a.sync.engine.rejectPairing(offer.pairingId);
+    await expect(
+      stranger.sync.completePairing(join, { ...FAST, timeoutMs: 20 }),
+    ).rejects.toBeInstanceOf(SyncError);
+    expect(stranger.sync.engine.getState().status).toBe("uninitialized");
+  });
+
+  it("refuses a code from an app that does not include the Quran", async () => {
+    const { device } = world();
+    const guest = await device();
+    const other = await SyncEngine.open({
+      transport: guest.transport,
+      storage: new MemorySyncStorage(),
+    });
+    await other.createVault("Util", ["util"]);
+    const offer = await other.createPairingInvite();
+    const join = await guest.sync.engine.joinPairingInvite(offer.qrPayload, "Ponsel");
+    await other.approvePairing(await other.waitForPairingRequest(offer.pairingId, FAST));
+    await expect(guest.sync.completePairing(join, FAST)).rejects.toEqual(
+      fails("insufficient_access"),
+    );
+    expect(guest.sync.engine.getState().status).toBe("uninitialized");
+  });
+});
+
+describe("bookmarks", () => {
+  it("sends additions and removals both ways, with their dates", async () => {
+    const { a, b } = await twoDevices();
+    a.store.getState().toggleBookmark(2, 255);
+    b.store.getState().toggleBookmark(18, 10);
+    await converge(a, b);
+    expect(saved(a)).toEqual(["18:10", "2:255"]);
+    const byAyah = (device: Device) =>
+      Object.fromEntries(
+        device.store.getState().bookmarks.map((item) => [item.ayah, item.createdAt]),
+      );
+    expect(byAyah(b)).toEqual(byAyah(a));
+
+    b.store.getState().toggleBookmark(2, 255);
+    await converge(b, a);
+    expect([saved(a), saved(b)]).toEqual([["18:10"], ["18:10"]]);
+  });
+
+  it("keeps an ayah saved again while another device removed it", async () => {
+    const { a, b } = await twoDevices({ bookmarks: [{ surah: 1, ayah: 1, createdAt: 1 }] });
+    a.store.getState().toggleBookmark(1, 1);
+    b.store.getState().toggleBookmark(1, 1);
+    await b.sync.flush();
+    b.store.getState().toggleBookmark(1, 1);
+    await converge(a, b);
+    expect([saved(a), saved(b)]).toEqual([["1:1"], ["1:1"]]);
+  });
+
+  it("never drops a tap made while remote changes arrive", async () => {
+    const { a, b } = await twoDevices();
+    for (let ayah = 1; ayah <= 20; ayah += 1) a.store.getState().toggleBookmark(2, ayah);
+    await a.sync.sync();
+    const stop = b.store.subscribe((state, previous) => {
+      if (previous.bookmarks.length === 0 && state.bookmarks.length > 0) {
+        stop();
+        b.store.getState().toggleBookmark(114, 6);
+      }
+    });
+    await converge(b, a);
+    expect(saved(b)).toContain("114:6");
+    expect(saved(a)).toEqual(saved(b));
+    expect(saved(a)).toHaveLength(21);
+  });
+});
+
+describe("reading progress", () => {
+  it("lets lastRead go back without losing khatam progress", async () => {
+    const { a, b } = await twoDevices();
+    read(a, 1, 1, 2, 3, 4, 5, 6, 7);
+    read(a, 2, 1, 2, 3);
+    await converge(a, b);
+    expect(position(b)).toBe("2:3");
+    expect(khatam(b)).toMatchObject({
+      ayahsRead: 10,
+      furthestProgress: { surah: 2, ayah: 3 },
+    });
+
+    // On purpose, back to an earlier ayah on the other device.
+    read(b, 1, 5);
+    await converge(b, a);
+    for (const device of [a, b]) {
+      expect(position(device)).toBe("1:5");
+      expect(khatam(device)).toMatchObject({
+        ayahsRead: 10,
+        furthestProgress: { surah: 2, ayah: 3 },
+      });
+    }
+  });
+
+  it("joins ayat read offline on two devices", async () => {
+    const { a, b } = await twoDevices();
+    a.cable.plugged = false;
+    b.cable.plugged = false;
+    read(a, 1, 1, 2, 3, 4);
+    read(b, 1, 4, 5, 6, 7);
+    await expect(a.sync.sync()).rejects.toEqual(fails("network"));
+    await b.sync.flush();
+    a.cable.plugged = true;
+    b.cable.plugged = true;
+    await converge(a, b);
+    for (const device of [a, b]) {
+      expect(device.store.getState().khatams).toEqual({ "1": [[1, 7]] });
+      expect(position(device)).toBe("1:7");
+    }
+  });
+
+  it("starts a new khatam everywhere and keeps the old one", async () => {
+    const { a, b } = await twoDevices();
+    read(a, 1, 1, 2);
+    a.store.getState().startKhatam();
+    await converge(a, b);
+    expect(khatam(b)).toMatchObject({ khatam: 2, ayahsRead: 0 });
+    read(b, 1, 1);
+    await converge(b, a);
+    expect(a.store.getState().khatams).toEqual({ "1": [[1, 2]], "2": [[1, 1]] });
+  });
+});
+
+describe("settings", () => {
+  it("merges different settings and leaves the location on its device", async () => {
+    const { a, b } = await twoDevices();
+    a.store.getState().setTheme("dark");
+    a.store
+      .getState()
+      .setLocation({ label: "Rumah", latitude: -6, longitude: 106, timezone: "Asia/Jakarta" });
+    b.store.getState().setReadingMode("pager");
+    b.store.getState().setEnTranslation("en.sahih");
+    await converge(a, b);
+    for (const device of [a, b]) {
+      expect(device.store.getState()).toMatchObject({ theme: "dark", readingMode: "pager" });
+    }
+    expect(b.store.getState().location).toBeNull();
+  });
+
+  it("ignores values this version does not know, without sending them back", async () => {
+    const { a, b } = await twoDevices();
+    await a.sync.engine.enqueueChange({
+      type: "lww",
+      appId: "quran",
+      recordId: "settings",
+      set: { theme: "sepia", readingMode: "pager" },
+    });
+    await converge(a, b);
+    expect(b.store.getState()).toMatchObject({ theme: "light", readingMode: "pager" });
+    expect(b.sync.engine.getRecord("quran", "lww", "settings")).toMatchObject({ theme: "sepia" });
+  });
+});
+
+describe("offline and restarts", () => {
+  it("sends what changed before the engine was running", async () => {
+    const { a, b } = await twoDevices({ bookmarks: [{ surah: 1, ayah: 1, createdAt: 1 }] });
+    await a.sync.close();
+    a.store.getState().toggleBookmark(1, 1);
+    a.store.getState().toggleBookmark(2, 255);
+    a.sync = await a.open();
+    await converge(a, b);
+    expect([saved(a), saved(b)]).toEqual([["2:255"], ["2:255"]]);
+  });
+
+  it("works on localStorage alone", async () => {
+    const { device } = world();
+    const storage = new LocalStorageSyncStorage({ storage: memoryStorage() });
+    const a = await device({}, storage);
+    await a.sync.create("Laptop");
+    await a.sync.sync();
+    a.store.getState().toggleBookmark(2, 255);
+    await a.sync.flush();
+    await a.sync.close();
+    a.sync = await a.open();
+    expect(a.sync.engine.getState()).toMatchObject({ status: "ready" });
+    expect(a.sync.engine.getRecord("quran", "or-set", "bookmarks")).toEqual(["2:255"]);
+  });
+});
+
+describe("categories", () => {
+  it("leaves a switched-off category alone and merges it when it comes back", async () => {
+    const { a, b } = await twoDevices();
+    await b.sync.setCategory("bookmarks", false);
+    a.store.getState().toggleBookmark(2, 255);
+    b.store.getState().toggleBookmark(18, 10);
+    a.store.getState().setTheme("dark");
+    await converge(a, b);
+    expect(saved(a)).toEqual(["2:255"]);
+    expect(saved(b)).toEqual(["18:10"]);
+    expect(b.store.getState().theme).toBe("dark");
+
+    await b.sync.setCategory("bookmarks", true);
+    await converge(b, a);
+    expect([saved(a), saved(b)]).toEqual([
+      ["18:10", "2:255"],
+      ["18:10", "2:255"],
+    ]);
+  });
+});
+
+describe("devices", () => {
+  it("cuts off a revoked device but leaves its reading data", async () => {
+    const { a, b } = await twoDevices({ bookmarks: [{ surah: 1, ayah: 1, createdAt: 1 }] });
+    const phone = (await a.sync.engine.listDevices()).find(({ name }) => name === "Ponsel");
+    await a.sync.engine.revokeDevice(phone!.deviceId);
+    a.store.getState().toggleBookmark(2, 255);
+    await a.sync.sync();
+    await expect(b.sync.sync()).rejects.toEqual(fails("device_revoked"));
+    expect(b.sync.engine.getState().status).toBe("revoked");
+    expect(saved(b)).toEqual(["1:1"]);
+  });
+
+  it("keeps reading data after leaving", async () => {
+    const { a, b } = await twoDevices({ bookmarks: [{ surah: 1, ayah: 1, createdAt: 1 }] });
+    await b.sync.leave();
+    expect(b.sync.engine.getState().status).toBe("uninitialized");
+    b.store.getState().toggleBookmark(1, 1);
+    await converge(a, b);
+    expect([saved(a), saved(b)]).toEqual([["1:1"], []]);
+  });
+});
+
+describe("account backup", () => {
+  it("restores on a new device from the envelope and passphrase", async () => {
+    const { device, a, b } = await twoDevices();
+    read(a, 2, 255);
+    a.store.getState().toggleBookmark(2, 255);
+    await a.sync.sync();
+    const vaultBefore = a.sync.engine.getState().vaultId;
+    const { backup, uploaded } = await a.sync.linkAccount({
+      email: "pembaca@example.com",
+      passphrase: PASSPHRASE,
+    });
+    expect(uploaded).toBe(false);
+    expect(a.sync.engine.getState()).toMatchObject({
+      vaultId: vaultBefore,
+      account: { email: "pembaca@example.com" },
+    });
+
+    const envelope = JSON.parse(JSON.stringify(backup)) as typeof backup;
+    const tablet = await device();
+    await expect(
+      tablet.sync.restoreFromAccountBackup(envelope, "passphrase yang salah", "Tablet"),
+    ).rejects.toEqual(fails("decrypt_failed"));
+    await tablet.sync.restoreFromAccountBackup(envelope, PASSPHRASE, "Tablet");
+    await converge(tablet, b);
+    expect(saved(tablet)).toEqual(["2:255"]);
+    expect(position(tablet)).toBe("2:255");
+  });
+
+  it("uploads with an access token, and asks a paired device for the phrase", async () => {
+    const { b, recoveryPhrase } = await twoDevices();
+    const account = { email: "pembaca@example.com", passphrase: PASSPHRASE };
+    await expect(b.sync.linkAccount(account)).rejects.toEqual(fails("recovery_phrase_required"));
+    const { backup, uploaded } = await b.sync.linkAccount({
+      ...account,
+      recoveryPhrase,
+      accessToken: "token-1",
+    });
+    expect(uploaded).toBe(true);
+    expect(await b.transport.fetchAccountBackup?.("token-1")).toEqual(backup);
+  });
+});
+
+describe("privacy", () => {
+  it("shows the relay no names, ayat or settings", async () => {
+    const { relay, a, recoveryPhrase } = await twoDevices();
+    a.store.getState().toggleBookmark(2, 255);
+    await a.sync.sync();
+    const seen = JSON.stringify(relay.inspect(a.sync.engine.getState().vaultId!));
+    expect(seen).not.toMatch(/2:255|bookmarks|Laptop|Ponsel|theme/);
+    expect(seen).not.toContain(recoveryPhrase);
+  });
+});

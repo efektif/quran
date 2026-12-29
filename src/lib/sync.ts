@@ -1,0 +1,426 @@
+import {
+  canonicalJson,
+  numberToAyah,
+  SyncEngine,
+  SyncError,
+  unionRanges,
+  type EncryptedAccountBackup,
+  type JsonValue,
+  type PairingJoin,
+  type SyncAppId,
+  type SyncChange,
+  type SyncStorage,
+  type SyncTransport,
+  type WaitOptions,
+} from "../../vendor/@efektif/sync";
+import type { StoreApi } from "zustand";
+
+import { ayahNumberOrNull, coversRange, type Khatams } from "./khatam";
+import { sanitizePersistedState } from "./persistedState";
+import type { Bookmark, LastViewed, QuranState } from "./store";
+import {
+  EMPTY_SHADOW,
+  SYNC_CATEGORIES,
+  type SyncCategory,
+  type SyncSettingsStore,
+  type SyncShadow,
+} from "./syncSettings";
+
+const APP: SyncAppId = "quran";
+
+/**
+ * Store fields that follow the reader to every device. Left out on purpose:
+ * `location` (devices travel separately), the reading log and dismissals.
+ */
+const SETTING_KEYS = [
+  "theme",
+  "readingMode",
+  "idTranslation",
+  "enTranslation",
+  "hiddenTranslations",
+  "sholatMethod",
+  "audioAutoAdvance",
+  "keyboardShortcuts",
+] as const satisfies readonly (keyof QuranState)[];
+
+type QuranStore = Pick<StoreApi<QuranState>, "getState" | "setState" | "subscribe">;
+
+/** Everything one category syncs, in one comparable value. */
+type Categories = { [K in SyncCategory]: NonNullable<SyncShadow[K]> };
+
+export interface QuranSyncOptions {
+  store: QuranStore;
+  settings: SyncSettingsStore;
+  transport: SyncTransport;
+  storage: SyncStorage;
+  now?: () => number;
+  /** A remote change could not be written to the store. */
+  onError?: (error: unknown) => void;
+}
+
+/**
+ * Keeps the reader's store and one sync engine in agreement. Local changes are
+ * always sent before remote ones are applied, so applying never undoes a tap.
+ */
+export class QuranSync {
+  readonly engine: SyncEngine;
+  readonly #store: QuranStore;
+  readonly #settings: SyncSettingsStore;
+  readonly #unsubscribe: () => void;
+  #flushing: Promise<void> | null = null;
+  #remoteChanged = false;
+  #closed = false;
+
+  private constructor(engine: SyncEngine, { store, settings, onError }: QuranSyncOptions) {
+    this.engine = engine;
+    this.#store = store;
+    this.#settings = settings;
+    this.#unsubscribe = engine.subscribe((event) => {
+      if (event.type !== "records" || event.origin !== "remote") return;
+      this.#remoteChanged = true;
+      this.flush().catch((error: unknown) => onError?.(error));
+    });
+  }
+
+  static async open(options: QuranSyncOptions): Promise<QuranSync> {
+    const { transport, storage, now } = options;
+    const engine = await SyncEngine.open({ transport, storage, now });
+    // The engine may already hold remote changes the store never got.
+    const sync = new QuranSync(engine, options);
+    sync.#remoteChanged = true;
+    return sync;
+  }
+
+  /** Lets running work finish, so another engine can take over the storage. */
+  async close(): Promise<void> {
+    this.#closed = true;
+    this.#unsubscribe();
+    await this.#flushing?.catch(() => undefined);
+    if (this.engine.getState().syncing) await this.engine.sync().catch(() => undefined);
+  }
+
+  // --- Joining and leaving ---------------------------------------------------
+
+  /** Returns the recovery phrase. It is not stored: show it now. */
+  async create(deviceName: string): Promise<string> {
+    this.#forgetAgreement();
+    const { recoveryPhrase } = await this.engine.createVault(deviceName, [APP]);
+    return recoveryPhrase;
+  }
+
+  async restoreFromPhrase(phrase: string, deviceName: string): Promise<void> {
+    this.#forgetAgreement();
+    await this.engine.restoreFromPhrase(phrase, deviceName, [APP]);
+  }
+
+  async restoreFromAccountBackup(
+    envelope: EncryptedAccountBackup,
+    passphrase: string,
+    deviceName: string,
+  ): Promise<void> {
+    this.#forgetAgreement();
+    const secret = { kind: "passphrase", passphrase } as const;
+    await this.engine.restoreFromAccountBackup(envelope, secret, deviceName, { apps: [APP] });
+  }
+
+  async completePairing(join: PairingJoin, options?: WaitOptions): Promise<void> {
+    this.#forgetAgreement();
+    const { apps } = await this.engine.completePairing(join, options);
+    if (apps.includes(APP)) return;
+    // A code from another Efektif app only carries that app.
+    await this.engine.reset();
+    throw new SyncError("insufficient_access", "This code does not include the Quran app.");
+  }
+
+  /**
+   * Encrypts the recovery phrase for an Efektif Account. Vault and data stay as
+   * they are. Without an access token the caller has to keep `backup`.
+   */
+  linkAccount(input: {
+    email: string;
+    passphrase: string;
+    recoveryPhrase?: string;
+    accessToken?: string;
+  }): Promise<{ readonly backup: EncryptedAccountBackup; readonly uploaded: boolean }> {
+    const { email, passphrase, recoveryPhrase, accessToken } = input;
+    return this.engine.linkAccount(
+      { accountId: email, email, ...(accessToken && { accessToken }) },
+      { kind: "passphrase", passphrase },
+      recoveryPhrase ? { recoveryPhrase } : {},
+    );
+  }
+
+  /** Leaves the vault. Bookmarks, progress and settings stay on this device. */
+  async leave(): Promise<void> {
+    await this.engine.reset();
+    this.#forgetAgreement();
+  }
+
+  setCategory(category: SyncCategory, enabled: boolean): Promise<void> {
+    const { categories, shadow } = this.#settings.get();
+    this.#settings.update({
+      categories: { ...categories, [category]: enabled },
+      // Merge again when it comes back on: both sides may have moved.
+      shadow: { ...shadow, [category]: null },
+    });
+    return this.flush();
+  }
+
+  // --- Syncing ---------------------------------------------------------------
+
+  /** Sends local changes, then receives. Throws a `SyncError` when offline. */
+  async sync(): Promise<void> {
+    if (this.engine.getState().status === "uninitialized") return;
+    await this.flush();
+    await this.engine.sync();
+    // The first sync merges local data into the vault: send that along.
+    await this.flush();
+    if (!this.#closed && this.engine.getState().pendingChanges > 0) await this.engine.sync();
+  }
+
+  /** Brings store and engine into agreement on this device. Works offline. */
+  flush(): Promise<void> {
+    this.#flushing ??= this.#reconcile();
+    return this.#flushing;
+  }
+
+  async #reconcile(): Promise<void> {
+    await Promise.resolve();
+    try {
+      while (!this.#closed && this.engine.getState().status === "ready") {
+        this.#mergeNewCategories();
+        const { shadow } = this.#settings.get();
+        const local = readStore(this.#store.getState());
+        const active = this.#agreedCategories();
+        const changes = active.flatMap((category) => changesSince(category, shadow, local));
+        if (changes.length > 0) {
+          for (const change of changes) await this.engine.enqueueChange(change);
+          this.#agree(active, local);
+          continue;
+        }
+        // From here to the end nothing awaits, so no tap can slip in between.
+        if (!this.#remoteChanged) return;
+        this.#remoteChanged = false;
+        const remote = this.#remote(local);
+        this.#store.setState(toStore(remote, active));
+        // What was applied, not what the store holds now: a subscriber may have
+        // changed it already, and that still has to be sent.
+        this.#agree(active, remote);
+      }
+    } finally {
+      this.#flushing = null;
+    }
+  }
+
+  /**
+   * First agreement on a category, once the relay's data is here: bookmarks and
+   * ayat read are joined, the newest position wins, and settings already in the
+   * vault win over this device's.
+   */
+  #mergeNewCategories(): void {
+    if (this.engine.getState().lastSyncedAt === null) return;
+    const { categories, shadow } = this.#settings.get();
+    const added = SYNC_CATEGORIES.filter((item) => categories[item] && shadow[item] === null);
+    if (added.length === 0) return;
+
+    const local = readStore(this.#store.getState());
+    const known = this.#known();
+    const remote = this.#remote(local);
+    const localIsNewer =
+      (local.progress.lastViewed?.timestamp ?? 0) > (known.progress.lastViewed?.timestamp ?? 0);
+    const merged: Categories = {
+      bookmarks: { ...local.bookmarks, ...remote.bookmarks },
+      progress: {
+        lastViewed: localIsNewer ? local.progress.lastViewed : remote.progress.lastViewed,
+        khatams: mergeKhatams(local.progress.khatams, remote.progress.khatams),
+      },
+      settings: remote.settings,
+    };
+    this.#store.setState(toStore(merged, added));
+    // Agreeing on what the vault had makes the rest a local change to send.
+    this.#agree(added, known);
+  }
+
+  #agreedCategories(): SyncCategory[] {
+    const { categories, shadow } = this.#settings.get();
+    return SYNC_CATEGORIES.filter((item) => categories[item] && shadow[item] !== null);
+  }
+
+  #agree(categories: readonly SyncCategory[], agreed: Categories): void {
+    const next = Object.fromEntries(categories.map((item) => [item, agreed[item]]));
+    this.#settings.update({ shadow: { ...this.#settings.get().shadow, ...next } });
+  }
+
+  #forgetAgreement(): void {
+    this.#settings.update({ shadow: EMPTY_SHADOW });
+  }
+
+  /** Exactly what the vault holds, without values this version cannot read. */
+  #known(): Categories {
+    const keys = this.engine.getRecord(APP, "or-set", "bookmarks") ?? [];
+    const dates = this.engine.getRecord(APP, "lww", "bookmark-dates") ?? {};
+    const progress = this.engine.getRecord(APP, "quran", "progress");
+    const settings = this.engine.getRecord(APP, "lww", "settings") ?? {};
+    const lastRead = progress?.lastRead ?? null;
+    const valid = sanitizePersistedState(settings);
+    return {
+      bookmarks: Object.fromEntries(
+        keys.filter(isBookmarkKey).map((key) => {
+          const date = dates[key];
+          return [key, typeof date === "number" && date >= 0 ? Math.floor(date) : 0];
+        }),
+      ),
+      progress: {
+        lastViewed: lastRead && {
+          surahNumber: lastRead.surah,
+          ayahNumber: lastRead.ayah,
+          timestamp: lastRead.at,
+        },
+        khatams: Object.fromEntries(
+          (progress?.khatams ?? []).map(({ khatam, ranges }) => [String(khatam), ranges]),
+        ),
+      },
+      settings: Object.fromEntries(
+        SETTING_KEYS.filter((key) => key in valid).map((key) => [key, valid[key] as JsonValue]),
+      ),
+    };
+  }
+
+  /** The vault's view of this device: local values fill what it does not know. */
+  #remote(local: Categories): Categories {
+    const { bookmarks, progress, settings } = this.#known();
+    return {
+      bookmarks: Object.fromEntries(
+        Object.entries(bookmarks).map(([key, date]) => [key, date || (local.bookmarks[key] ?? 0)]),
+      ),
+      progress: {
+        lastViewed: progress.lastViewed ?? local.progress.lastViewed,
+        khatams: progress.khatams,
+      },
+      settings: { ...local.settings, ...settings },
+    };
+  }
+}
+
+const isBookmarkKey = (value: unknown): value is string => {
+  const [, surah, ayah] = /^(\d{1,3}):(\d{1,3})$/.exec(String(value)) ?? [];
+  return ayahNumberOrNull({ surah: Number(surah), ayah: Number(ayah) }) !== null;
+};
+
+function readStore(state: QuranState): Categories {
+  const { lastViewed } = state;
+  const position = lastViewed && {
+    surah: lastViewed.surahNumber,
+    ayah: lastViewed.ayahNumber,
+  };
+  return {
+    bookmarks: Object.fromEntries(
+      state.bookmarks
+        .map(({ surah, ayah, createdAt }): [string, number] => [
+          `${surah}:${ayah}`,
+          Math.max(0, Math.floor(createdAt)),
+        ])
+        .filter(([key]) => isBookmarkKey(key)),
+    ),
+    progress: {
+      lastViewed: position && ayahNumberOrNull(position) !== null ? lastViewed : null,
+      khatams: state.khatams,
+    },
+    settings: Object.fromEntries(SETTING_KEYS.map((key) => [key, state[key] as JsonValue])),
+  };
+}
+
+function toStore(from: Categories, categories: readonly SyncCategory[]): Partial<QuranState> {
+  return {
+    ...(categories.includes("bookmarks") && {
+      bookmarks: Object.entries(from.bookmarks).map(([key, createdAt]): Bookmark => {
+        const [surah, ayah] = key.split(":").map(Number);
+        return { surah, ayah, createdAt };
+      }),
+    }),
+    ...(categories.includes("progress") && from.progress),
+    // Only validated SETTING_KEYS get here.
+    ...(categories.includes("settings") && (from.settings as Partial<QuranState>)),
+  };
+}
+
+function mergeKhatams(a: Khatams, b: Khatams): Khatams {
+  const cycles = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return Object.fromEntries(
+    [...cycles].map((cycle) => [cycle, unionRanges(a[cycle] ?? [], b[cycle] ?? [])]),
+  );
+}
+
+/** What has to be sent so the vault knows everything that happened since `shadow`. */
+function changesSince(category: SyncCategory, shadow: SyncShadow, local: Categories): SyncChange[] {
+  switch (category) {
+    case "bookmarks":
+      return bookmarkChanges(shadow.bookmarks ?? {}, local.bookmarks);
+    case "progress":
+      return progressChanges(shadow.progress ?? { lastViewed: null, khatams: {} }, local.progress);
+    case "settings": {
+      const before = shadow.settings ?? {};
+      const changed = Object.entries(local.settings).filter(
+        ([key, value]) => !(key in before) || canonicalJson(before[key]) !== canonicalJson(value),
+      );
+      if (changed.length === 0) return [];
+      const set = Object.fromEntries(changed);
+      return [{ type: "lww", appId: APP, recordId: "settings", set }];
+    }
+  }
+}
+
+function bookmarkChanges(
+  before: Categories["bookmarks"],
+  after: Categories["bookmarks"],
+): SyncChange[] {
+  const dated = Object.entries(after).filter(([key, createdAt]) => before[key] !== createdAt);
+  const added = Object.keys(after).filter((key) => !(key in before));
+  const removed = Object.keys(before).filter((key) => !(key in after));
+  const target = { type: "or-set", appId: APP, recordId: "bookmarks" } as const;
+  return [
+    // Kept apart from the set: a date inside the value would make the same ayah
+    // saved on two devices count twice.
+    ...(dated.length > 0
+      ? [
+          {
+            type: "lww",
+            appId: APP,
+            recordId: "bookmark-dates",
+            set: Object.fromEntries(dated),
+          } as const,
+        ]
+      : []),
+    ...added.map((key) => ({ ...target, add: key })),
+    ...removed.map((key) => ({ ...target, remove: key })),
+  ];
+}
+
+function progressChanges(
+  before: Categories["progress"],
+  after: Categories["progress"],
+): SyncChange[] {
+  const target = { type: "quran", appId: "quran", recordId: "progress" } as const;
+  const changes: SyncChange[] = [];
+  if (after.lastViewed !== null && !samePosition(before.lastViewed, after.lastViewed)) {
+    const { surahNumber: surah, ayahNumber: ayah } = after.lastViewed;
+    changes.push({ ...target, lastRead: { surah, ayah } });
+  }
+  for (const [cycle, ranges] of Object.entries(after.khatams)) {
+    const khatam = Number(cycle);
+    const known = before.khatams[cycle];
+    if (known === undefined) changes.push({ ...target, startKhatam: khatam });
+    for (const range of ranges) {
+      if (coversRange(known ?? [], range)) continue;
+      const [from, to] = [numberToAyah(range[0]), numberToAyah(range[1])];
+      changes.push({ ...target, read: { khatam, from, to } });
+    }
+  }
+  return changes;
+}
+
+const samePosition = (a: LastViewed | null, b: LastViewed): boolean =>
+  a !== null &&
+  a.surahNumber === b.surahNumber &&
+  a.ayahNumber === b.ayahNumber &&
+  a.timestamp === b.timestamp;

@@ -6,7 +6,7 @@ import { Suspense, useCallback, useEffect, useRef, type RefObject } from "react"
 
 import { useAudioPlayer } from "../lib/audio";
 import { BISMILLAH_TRANSLITERATION } from "../lib/constants";
-import { useHasHydrated, useQuranStore } from "../lib/store";
+import { useHasHydrated, useQuranStore, useReaderPositionStore } from "../lib/store";
 import { shouldIgnoreShortcut } from "../lib/shortcuts";
 import { REVISIT_EVENT } from "../lib/openSearchOverlay";
 import { getInitialVerseIndex } from "../utils/reader";
@@ -29,11 +29,11 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
   const hydrated = useHasHydrated();
   const readingMode = useQuranStore((state) => state.readingMode);
 
-  // The Scroll toolbar follows the recorded position. Mushaf has no such
+  // The Scroll toolbar follows the ayah on screen. Mushaf has no such
   // toolbar, so it stays constant there and scrolling does not re-render.
-  const currentIndex = useQuranStore((state) =>
-    state.readingMode === "pager" && state.lastViewed?.surahNumber === surah.number
-      ? getInitialVerseIndex(state.lastViewed.ayahNumber, surah.ayahs.length)
+  const currentIndex = useReaderPositionStore((position) =>
+    readingMode === "pager" && position?.surah === surah.number
+      ? getInitialVerseIndex(position.ayah, surah.ayahs.length)
       : 0,
   );
 
@@ -254,6 +254,7 @@ function ReadingPositionTracker({
 
   const markViewed = useCallback(
     (ayahNumber: number) => {
+      useReaderPositionStore.setState({ surah: surahNumber, ayah: ayahNumber }, true);
       setLastViewed(surahNumber, ayahNumber);
       logAyahRead(surahNumber, ayahNumber, new Date().toLocaleDateString("en-CA"));
     },

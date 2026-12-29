@@ -13,7 +13,8 @@ per-ayah audio, offline PWA, and jadwal sholat with Kemenag calculation.
   contract** (root AGENTS.md): the owner asked for an old-school look —
   deep green `#1F5C3D` primary instead of blue, gold `#9A7B2D` ornaments,
   Georgia serif headings, 3px radius, no decorative shadows.
-- Zustand + localStorage for all user state; no backend, no accounts
+- Zustand + localStorage for all user state; no backend, no accounts. Optional
+  end-to-end encrypted sync (see Sync) needs a relay, never a login
 - Prayer times: `@masaajid/prayer-times` (Kemenag method), validated against
   `adhan` in unit tests
 - Oxc lint/format, vitest, Playwright
@@ -82,6 +83,25 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
   otherwise they are dropped on load.
 - Support/sedekah UI never appears on `/surah/*` or `/juz/*`, never opens by
   itself and never gates content.
+
+## Sync
+
+- `vendor/@efektif/sync` is a copy of `efektif/ui` `packages/sync/src` (no tests,
+  no relay server). Never edit it: change it there, then run
+  `./scripts/sync-efektif-sync.sh` (`--check` fails on drift).
+- `src/lib/syncSettings.ts` is light and may load on every page. The engine sits
+  behind `src/lib/syncClient.ts`, imported only by `/sync/` and, once sync is
+  on, by `StoreHydrator`.
+- `QuranSync` (`src/lib/sync.ts`) compares the store with a saved shadow of the
+  last agreement: local changes are sent before remote ones are applied. The
+  shadow must be what was applied, never a later read of the store.
+- `lastViewed` may go backwards; `khatams` only grows. The Scroll toolbar uses
+  `useReaderPositionStore`, because sync and other tabs can move `lastViewed`.
+- One tab runs the engine (Web Lock `quran-sync`); tabs share the store through
+  `storage` events.
+- The recovery phrase is never persisted.
+- `NEXT_PUBLIC_SYNC_RELAY_URL` sets the default relay; empty means readers enter
+  one. `connect-src` allows any https host because of that.
 
 ## Editor extensions
 

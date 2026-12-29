@@ -1,0 +1,134 @@
+import { readFile } from "node:fs/promises";
+
+import { expect, test, type Browser, type Page } from "@playwright/test";
+
+import { InMemoryRelay } from "../../vendor/@efektif/sync/transport/memory";
+
+test.use({ serviceWorkers: "block" });
+
+const RELAY_URL = "https://relay.test";
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+
+/** A fresh device whose relay requests end up in `relay`. */
+async function openDevice(browser: Browser, relay: InMemoryRelay): Promise<Page> {
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  await context.route(`${RELAY_URL}/**`, async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: CORS });
+    const { status, body } = await relay.handle({
+      method: request.method(),
+      path: request.url().slice(RELAY_URL.length),
+      headers: request.headers(),
+      body: request.postData() ?? "",
+    });
+    return route.fulfill({ status, body, headers: CORS, contentType: "application/json" });
+  });
+  const page = await context.newPage();
+  await page.goto("/sync/");
+  await page.getByLabel("Alamat server").fill(RELAY_URL);
+  await page.getByRole("button", { name: "Simpan alamat" }).click();
+  await expect(page.getByRole("button", { name: "Mulai sinkronisasi" })).toBeEnabled();
+  return page;
+}
+
+async function createVault(page: Page): Promise<string> {
+  await page.getByRole("button", { name: "Mulai sinkronisasi" }).click();
+  await page.getByLabel("Nama perangkat ini").fill("Laptop");
+  await page.getByRole("button", { name: "Mulai sinkronisasi" }).click();
+  const words = page.getByRole("list", { name: "24 kata pemulihan" });
+  await expect(words.getByRole("listitem")).toHaveCount(24);
+
+  // Hidden words are not in the page at all.
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Unduh .txt" }).click();
+  const kit = await readFile(await (await download).path(), "utf8");
+  const phrase = kit.split("\n").find((line) => line.split(" ").length === 24) ?? "";
+  expect(phrase).not.toBe("");
+  const [first] = phrase.split(" ");
+  await expect(words.getByRole("listitem").first()).not.toContainText(first);
+  await page.getByRole("button", { name: "Tampilkan" }).click();
+  await expect(words.getByRole("listitem").first()).toContainText(first);
+
+  await page.getByRole("button", { name: "Sudah saya simpan" }).click();
+  await expect(words).toBeHidden();
+  await expect(page.getByText("Tersinkron", { exact: true })).toBeVisible();
+  return phrase;
+}
+
+test("sync explains what is missing without a relay and rejects a bad address", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Pengaturan" }).click();
+  await page.getByRole("link", { name: "Sinkronkan perangkatmu" }).click();
+  await expect(page.getByText("Tanpa perlu daftar")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mulai sinkronisasi" })).toBeDisabled();
+  await page.getByLabel("Alamat server").fill("http://relay.test");
+  await page.getByRole("button", { name: "Simpan alamat" }).click();
+  await expect(page.getByText("harus memakai https://")).toBeVisible();
+});
+
+test("two devices pair by code, share bookmarks and one is revoked", async ({ browser }) => {
+  const relay = new InMemoryRelay();
+  const laptop = await openDevice(browser, relay);
+  await createVault(laptop);
+  await laptop.goto("/surah/1/");
+  await laptop.getByRole("button", { name: "Bookmark ayat ini" }).first().click();
+  await laptop.goto("/sync/");
+
+  await laptop.getByRole("button", { name: "Buat kode" }).click();
+  await expect(laptop.getByRole("img", { name: "Kode QR untuk perangkat baru" })).toBeVisible();
+  const code = await laptop.getByLabel("Kode penghubung").inputValue();
+
+  // The QR code is a link with the code in its fragment.
+  const phone = await openDevice(browser, relay);
+  await phone.goto("/");
+  await phone.goto(`/sync/#${code}`);
+  await expect(phone.getByLabel("Kode dari perangkat lama")).toHaveValue(code);
+  expect(new URL(phone.url()).hash).toBe("");
+  await phone.getByLabel("Nama perangkat ini").fill("Ponsel");
+  await phone.getByRole("button", { name: "Hubungkan", exact: true }).click();
+
+  const digits = phone.getByLabel(/^Kode verifikasi/);
+  const sas = await digits.getAttribute("aria-label");
+  await expect(laptop.getByLabel(/^Kode verifikasi/)).toHaveAttribute("aria-label", sas ?? "");
+  await laptop.getByRole("button", { name: "Setujui" }).click();
+  await expect(laptop.getByText("Ponsel sudah terhubung.")).toBeVisible();
+  await expect(phone.getByText("Tersinkron", { exact: true })).toBeVisible();
+
+  await phone.goto("/bookmarks/");
+  await expect(phone.getByRole("link", { name: "Buka Al-Faatiha ayat 1" })).toBeVisible();
+
+  await laptop.getByRole("button", { name: "Sinkronkan sekarang" }).click();
+  await laptop.getByRole("button", { name: "Cabut akses Ponsel" }).click();
+  await laptop.getByRole("button", { name: "Cabut", exact: true }).click();
+  await expect(laptop.getByRole("button", { name: "Cabut akses Ponsel" })).toBeHidden();
+  await phone.goto("/sync/");
+  await expect(phone.getByText("Akses dicabut")).toBeVisible();
+  await phone.goto("/bookmarks/");
+  await expect(phone.getByRole("link", { name: "Buka Al-Faatiha ayat 1" })).toBeVisible();
+});
+
+test("an encrypted account backup restores on a new device", async ({ browser }) => {
+  const relay = new InMemoryRelay();
+  const laptop = await openDevice(browser, relay);
+  const phrase = await createVault(laptop);
+
+  await laptop.getByText("Buat cadangan terenkripsi").click();
+  await laptop.getByLabel("Email Akun Efektif").fill("pembaca@example.com");
+  await laptop.getByLabel("Frasa pemulihan (24 kata)").fill(phrase);
+  await laptop.getByLabel("Passphrase baru").fill("bismillah pagi hari");
+  await laptop.getByLabel("Ulangi passphrase").fill("bismillah pagi hari");
+  const download = laptop.waitForEvent("download");
+  await laptop.getByRole("button", { name: "Buat dan unduh cadangan" }).click();
+  const file = await (await download).path();
+  await expect(laptop.getByText("pembaca@example.com")).toBeVisible();
+
+  const phone = await openDevice(browser, relay);
+  await phone.getByRole("button", { name: "Hubungkan perangkat" }).click();
+  await phone.getByRole("tab", { name: "Cadangan akun" }).click();
+  await phone.getByLabel("Berkas cadangan").setInputFiles(file);
+  await phone.getByLabel("Passphrase cadangan").fill("bismillah pagi hari");
+  await phone.getByRole("button", { name: "Pulihkan dari cadangan" }).click();
+  await expect(phone.getByText("Tersinkron", { exact: true })).toBeVisible();
+});

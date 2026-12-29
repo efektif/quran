@@ -269,6 +269,10 @@ function actionEntries(context: SpotlightContext): ActionEntry[] {
       item: { id: "open-sholat", title: "Buka jadwal sholat", target: { href: "/sholat/" } },
       keywords: ["salat", "shalat", "waktu"],
     },
+    {
+      item: { id: "open-sync", title: "Buka Sync & Perangkat", target: { href: "/sync/" } },
+      keywords: ["sinkron", "sinkronisasi", "cadangan", "backup"],
+    },
   ];
   if (context.lastViewed) {
     entries.unshift({

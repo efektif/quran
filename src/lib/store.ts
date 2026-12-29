@@ -1,8 +1,9 @@
 "use client";
 
-import { create } from "zustand";
+import { create, type StateCreator } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+import { markAyahRead, startNextKhatam, type Khatams } from "./khatam";
 import { safeLocalStorage, sanitizePersistedState } from "./persistedState";
 
 export type Theme = "dark" | "light";
@@ -33,7 +34,7 @@ export interface SholatLocation {
   timezone: string;
 }
 
-interface QuranState {
+export interface QuranState {
   theme: Theme;
   setTheme: (theme: Theme) => void;
 
@@ -63,6 +64,10 @@ interface QuranState {
   readingLog: Record<string, string[]>;
   logAyahRead: (surahNumber: number, ayahNumber: number, dayKey: string) => void;
 
+  /** Ayat read per khatam; unlike `lastViewed` it never goes backwards. */
+  khatams: Khatams;
+  startKhatam: () => void;
+
   alKahfDismissedDay: string | null;
   dismissAlKahf: (dayKey: string) => void;
 
@@ -85,97 +90,108 @@ const DEFAULT_ID_TRANSLATION = "id.indonesian";
 
 export const STORE_STORAGE_KEY = "quran-store";
 
-export const useQuranStore = create<QuranState>()(
-  persist(
-    (set, get) => ({
-      // Classic mushaf look: light paper is the default profile.
-      theme: "light",
-      setTheme: (theme) => set({ theme }),
+export const createQuranState: StateCreator<QuranState> = (set, get) => ({
+  // Classic mushaf look: light paper is the default profile.
+  theme: "light",
+  setTheme: (theme) => set({ theme }),
 
-      idTranslation: DEFAULT_ID_TRANSLATION,
-      setIdTranslation: (idTranslation) => set({ idTranslation }),
+  idTranslation: DEFAULT_ID_TRANSLATION,
+  setIdTranslation: (idTranslation) => set({ idTranslation }),
 
-      enTranslation: null,
-      setEnTranslation: (enTranslation) => set({ enTranslation }),
+  enTranslation: null,
+  setEnTranslation: (enTranslation) => set({ enTranslation }),
 
+  hiddenTranslations: null,
+  toggleTranslations: () => {
+    const { idTranslation: id, enTranslation: en, hiddenTranslations } = get();
+    if (id !== null || en !== null) {
+      set({ idTranslation: null, enTranslation: null, hiddenTranslations: { id, en } });
+      return;
+    }
+    const restored = hiddenTranslations ?? { id: DEFAULT_ID_TRANSLATION, en: null };
+    set({
+      idTranslation: restored.id,
+      enTranslation: restored.en,
       hiddenTranslations: null,
-      toggleTranslations: () => {
-        const { idTranslation: id, enTranslation: en, hiddenTranslations } = get();
-        if (id !== null || en !== null) {
-          set({ idTranslation: null, enTranslation: null, hiddenTranslations: { id, en } });
-          return;
-        }
-        const restored = hiddenTranslations ?? { id: DEFAULT_ID_TRANSLATION, en: null };
-        set({
-          idTranslation: restored.id,
-          enTranslation: restored.en,
-          hiddenTranslations: null,
-        });
+    });
+  },
+
+  readingMode: "mushaf",
+  setReadingMode: (readingMode) => set({ readingMode }),
+
+  bookmarks: [],
+  toggleBookmark: (surah, ayah) => {
+    const existing = get().bookmarks;
+    const found = existing.some((b) => b.surah === surah && b.ayah === ayah);
+    set({
+      bookmarks: found
+        ? existing.filter((b) => !(b.surah === surah && b.ayah === ayah))
+        : [...existing, { surah, ayah, createdAt: Date.now() }],
+    });
+  },
+
+  lastViewed: null,
+  setLastViewed: (surahNumber, ayahNumber) =>
+    set({ lastViewed: { surahNumber, ayahNumber, timestamp: Date.now() } }),
+
+  readingLog: {},
+  logAyahRead: (surahNumber, ayahNumber, dayKey) => {
+    const khatams = markAyahRead(get().khatams, { surah: surahNumber, ayah: ayahNumber });
+    if (khatams !== get().khatams) set({ khatams });
+
+    const key = `${surahNumber}:${ayahNumber}`;
+    const log = get().readingLog;
+    const day = log[dayKey] ?? [];
+    if (day.includes(key)) return;
+    // Keep at most the last 14 days to bound storage growth.
+    const entries = Object.entries(log)
+      .sort(([a], [b]) => b.localeCompare(a))
+      .slice(0, 13);
+    set({
+      readingLog: {
+        ...Object.fromEntries(entries),
+        [dayKey]: [...day, key],
       },
+    });
+  },
 
-      readingMode: "mushaf",
-      setReadingMode: (readingMode) => set({ readingMode }),
+  khatams: {},
+  startKhatam: () => set({ khatams: startNextKhatam(get().khatams) }),
 
-      bookmarks: [],
-      toggleBookmark: (surah, ayah) => {
-        const existing = get().bookmarks;
-        const found = existing.some((b) => b.surah === surah && b.ayah === ayah);
-        set({
-          bookmarks: found
-            ? existing.filter((b) => !(b.surah === surah && b.ayah === ayah))
-            : [...existing, { surah, ayah, createdAt: Date.now() }],
-        });
-      },
+  alKahfDismissedDay: null,
+  dismissAlKahf: (dayKey) => set({ alKahfDismissedDay: dayKey }),
 
-      lastViewed: null,
-      setLastViewed: (surahNumber, ayahNumber) =>
-        set({ lastViewed: { surahNumber, ayahNumber, timestamp: Date.now() } }),
+  location: null,
+  setLocation: (location) => set({ location }),
 
-      readingLog: {},
-      logAyahRead: (surahNumber, ayahNumber, dayKey) => {
-        const key = `${surahNumber}:${ayahNumber}`;
-        const log = get().readingLog;
-        const day = log[dayKey] ?? [];
-        if (day.includes(key)) return;
-        // Keep at most the last 14 days to bound storage growth.
-        const entries = Object.entries(log)
-          .sort(([a], [b]) => b.localeCompare(a))
-          .slice(0, 13);
-        set({
-          readingLog: {
-            ...Object.fromEntries(entries),
-            [dayKey]: [...day, key],
-          },
-        });
-      },
+  sholatMethod: "Kemenag",
+  setSholatMethod: (sholatMethod) => set({ sholatMethod }),
 
-      alKahfDismissedDay: null,
-      dismissAlKahf: (dayKey) => set({ alKahfDismissedDay: dayKey }),
+  audioAutoAdvance: true,
+  setAudioAutoAdvance: (audioAutoAdvance) => set({ audioAutoAdvance }),
 
-      location: null,
-      setLocation: (location) => set({ location }),
+  keyboardShortcuts: true,
+  setKeyboardShortcuts: (keyboardShortcuts) => set({ keyboardShortcuts }),
+});
 
-      sholatMethod: "Kemenag",
-      setSholatMethod: (sholatMethod) => set({ sholatMethod }),
-
-      audioAutoAdvance: true,
-      setAudioAutoAdvance: (audioAutoAdvance) => set({ audioAutoAdvance }),
-
-      keyboardShortcuts: true,
-      setKeyboardShortcuts: (keyboardShortcuts) => set({ keyboardShortcuts }),
-    }),
-    {
-      name: STORE_STORAGE_KEY,
-      // Static export: markup is pre-rendered, so localStorage must not be
-      // read during SSR. Components gate on useHasHydrated() below.
-      skipHydration: true,
-      storage: createJSONStorage(() => safeLocalStorage),
-      // localStorage is user-editable and may predate the current shape: only
-      // values that validate override the defaults.
-      merge: (persisted, current) => ({ ...current, ...sanitizePersistedState(persisted) }),
-    },
-  ),
+export const useQuranStore = create<QuranState>()(
+  persist(createQuranState, {
+    name: STORE_STORAGE_KEY,
+    // Static export: markup is pre-rendered, so localStorage must not be
+    // read during SSR. Components gate on useHasHydrated() below.
+    skipHydration: true,
+    storage: createJSONStorage(() => safeLocalStorage),
+    // localStorage is user-editable and may predate the current shape: only
+    // values that validate override the defaults.
+    merge: (persisted, current) => ({ ...current, ...sanitizePersistedState(persisted) }),
+  }),
 );
+
+/**
+ * The ayah on screen in this tab. Apart from `lastViewed`, which other tabs and
+ * synced devices can move while someone is reading here.
+ */
+export const useReaderPositionStore = create<{ surah: number; ayah: number } | null>(() => null);
 
 /** Set once localStorage rehydration finishes; gates store-dependent UI. */
 export const useHydrationStore = create<{ hydrated: boolean }>(() => ({ hydrated: false }));

@@ -1,4 +1,5 @@
 import { TRANSLATION_SOURCES } from "../data/translation-sources";
+import { isKhatams } from "./khatam";
 import { SHOLAT_METHODS } from "./sholatMethods";
 
 type Dict = Record<string, unknown>;
@@ -56,6 +57,7 @@ const VALIDATORS: Record<string, (value: unknown) => boolean> = {
       isIntBetween(v.surahNumber, 1, 114) &&
       isIntBetween(v.ayahNumber, 1, 286) &&
       typeof v.timestamp === "number"),
+  khatams: isKhatams,
   alKahfDismissedDay: (v) => v === null || (typeof v === "string" && DAY_KEY.test(v)),
   location: (v) =>
     v === null ||

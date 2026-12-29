@@ -6,6 +6,14 @@ export type ChangelogRelease = {
 /** User-facing releases, newest first. Sourced from git history and CHANGELOG.md. */
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    date: "2026-12-29",
+    items: [
+      "Sync & Perangkat: bookmark, posisi baca, progres khatam, dan pengaturan bisa ikut ke semua perangkatmu, terenkripsi ujung ke ujung dan tanpa perlu daftar.",
+      "Progres khatam tidak berkurang saat kamu kembali ke ayat sebelumnya.",
+      "Dua tab yang terbuka bersamaan tidak lagi saling menimpa bookmark.",
+    ],
+  },
+  {
     date: "2026-12-26",
     items: [
       "Pencarian baru: tekan Ctrl+K atau ⌘K untuk langsung ke surah, ayat (Al-Baqarah 282), atau juz (juz 30).",
