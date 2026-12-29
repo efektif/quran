@@ -5,6 +5,7 @@
  * Start with `SyncEngine.open`.
  */
 export * from "./engine.ts";
+export * from "./send.ts";
 export { SYNC_APPS, isSyncAppId, type SyncAppId } from "./apps.ts";
 export { SYNC_ERROR_CODES, SyncError, type SyncErrorCode } from "./errors.ts";
 export { canonicalJson, type JsonValue } from "./json.ts";

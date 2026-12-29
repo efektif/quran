@@ -5,7 +5,10 @@ import {
   InMemoryRelay,
   InMemoryRelayTransport,
   LocalStorageSyncStorage,
+  dismissSend,
   MemorySyncStorage,
+  readInbox,
+  sendToDevice,
   SyncEngine,
   SyncError,
   type SyncStorage,
@@ -493,5 +496,21 @@ describe("privacy", () => {
     const seen = JSON.stringify(relay.inspect(a.sync.engine.getState().vaultId!));
     expect(seen).not.toMatch(/2:255|bookmarks|Laptop|Ponsel|theme/);
     expect(seen).not.toContain(recoveryPhrase);
+  });
+});
+
+describe("send to device", () => {
+  it("travels with the reader's sync without touching their data", async () => {
+    const { a, b } = await twoDevices({ bookmarks: [{ surah: 1, ayah: 1, createdAt: 1 }] });
+    const before = b.store.getState().bookmarks;
+
+    const { id } = await sendToDevice(a.sync.engine, "quran", { content: "https://quran.efektif.app/surah/2/" });
+    await converge(a, b);
+    expect(readInbox(b.sync.engine, "quran")).toMatchObject([{ id, kind: "url", fromDeviceName: "Laptop" }]);
+    expect(b.store.getState().bookmarks).toEqual(before);
+
+    await dismissSend(b.sync.engine, "quran", id);
+    await converge(b, a);
+    expect(a.sync.engine.getRecord("quran", "lww", "send")).toEqual({});
   });
 });

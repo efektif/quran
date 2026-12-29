@@ -86,6 +86,8 @@ import type {
 
 const PUSH_BATCH = 100;
 const PULL_LIMIT = 500;
+/** Encrypted characters per push, safely under the relay's body limit. */
+const PUSH_BOX_LIMIT = 3 * 1024 * 1024;
 const MAX_CONFLICT_RETRIES = 3;
 const MAX_NAME_LENGTH = 100;
 /** Longer `setTimeout` delays fire at once. */
@@ -920,9 +922,12 @@ export class SyncEngine {
           return { ...op, box: await sealJson(crypto.content, payload, opContext(vault.vaultId, op)) };
         }),
       );
-      await this.#transport.pushOps(auth, ops);
-      await this.#local.run(() => this.#commit({ outboxRemove: batch.map(([key]) => key) }));
-      pushed += batch.length;
+      let size = 0;
+      const fits = ops.filter((op) => (size += JSON.stringify(op.box).length) <= PUSH_BOX_LIMIT).length;
+      const count = Math.max(1, fits);
+      await this.#transport.pushOps(auth, ops.slice(0, count));
+      await this.#local.run(() => this.#commit({ outboxRemove: batch.slice(0, count).map(([key]) => key) }));
+      pushed += count;
     }
     return pushed;
   }

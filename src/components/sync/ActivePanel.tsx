@@ -13,6 +13,7 @@ import { DevicesSection } from "./DevicesSection";
 import { PairingHost } from "./PairingHost";
 import { RecoveryPhraseSection } from "./RecoveryPhraseSection";
 import { RelaySection } from "./RelaySection";
+import { SendSection } from "./SendSection";
 import { ConfirmButton, ErrorText, secondaryButton, Section, useAction } from "./ui";
 
 const TIME_FORMAT = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" });
@@ -28,6 +29,7 @@ export function ActivePanel() {
         <>
           {isFull ? <RecoveryPhraseSection /> : null}
           {isFull ? <PairingHost /> : null}
+          <SendSection />
           <DevicesSection canRevoke={isFull} />
           <CategoriesSection />
           <KhatamSection />
