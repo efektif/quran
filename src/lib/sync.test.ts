@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createStore } from "zustand/vanilla";
 
 import {
@@ -263,12 +263,64 @@ describe("reading progress", () => {
     }
   });
 
+  it("does not let a read sent late overwrite a newer one", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { a, b } = await twoDevices();
+      const start = Date.now();
+      a.cable.plugged = false;
+      vi.setSystemTime(start + 100);
+      read(a, 2, 10); // not queued yet
+      vi.setSystemTime(start + 200);
+      read(b, 2, 20);
+      await b.sync.sync();
+      vi.setSystemTime(start + 300);
+      a.cable.plugged = true;
+      await converge(a, b);
+      for (const device of [a, b]) {
+        expect(device.store.getState().lastViewed).toEqual({
+          surahNumber: 2,
+          ayahNumber: 20,
+          timestamp: start + 200,
+        });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a read made after receiving one from a device with a faster clock", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { a, b } = await twoDevices();
+      const start = Date.now();
+      vi.setSystemTime(start + 60_000); // b's clock
+      read(b, 2, 20);
+      await b.sync.sync();
+      vi.setSystemTime(start); // a's clock
+      await a.sync.sync();
+      expect(position(a)).toBe("2:20");
+      read(a, 2, 10);
+      await converge(a, b);
+      for (const device of [a, b]) expect(position(device)).toBe("2:10");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("joins ayat read offline on two devices", async () => {
     const { a, b } = await twoDevices();
     a.cable.plugged = false;
     b.cable.plugged = false;
-    read(a, 1, 1, 2, 3, 4);
-    read(b, 1, 4, 5, 6, 7);
+    const start = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      read(a, 1, 1, 2, 3, 4);
+      vi.setSystemTime(start + 100); // b is the later reader
+      read(b, 1, 4, 5, 6, 7);
+    } finally {
+      vi.useRealTimers();
+    }
     await expect(a.sync.sync()).rejects.toEqual(fails("network"));
     await b.sync.flush();
     a.cable.plugged = true;

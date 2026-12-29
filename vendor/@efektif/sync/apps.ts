@@ -1,5 +1,5 @@
-import { SyncError } from "./errors";
-import { literal } from "./json";
+import { SyncError } from "./errors.ts";
+import { literal } from "./json.ts";
 
 /** Key domains. `suite` holds preferences shared by every app. */
 export const SYNC_APPS = [

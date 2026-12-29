@@ -1,6 +1,6 @@
-import { isSyncAppId, normalizeApps, SYNC_APPS, type SyncAppId } from "./apps";
-import { fromBase64Url, randomBytes, randomId, toBase64Url, toHex, utf8, type Bytes } from "./bytes";
-import { compareHlc, createHlc, isHlc, receiveHlc, tickHlc, type Hlc } from "./conflict/hlc";
+import { isSyncAppId, normalizeApps, SYNC_APPS, type SyncAppId } from "./apps.ts";
+import { fromBase64Url, randomBytes, randomId, toBase64Url, toHex, utf8, type Bytes } from "./bytes.ts";
+import { compareHlc, createHlc, isHlc, receiveHlc, tickHlc, type Hlc } from "./conflict/hlc.ts";
 import {
   buildDelta,
   detachChange,
@@ -10,14 +10,14 @@ import {
   type RecordType,
   type RecordViews,
   type SyncChange,
-} from "./conflict/records";
+} from "./conflict/records.ts";
 import {
   createEncryptedAccountBackup,
   restoreFromEncryptedAccountBackup,
   type BackupSecret,
   type EncryptedAccountBackup,
-} from "./crypto/account-backup";
-import { importAesKey, openText, sealJson, type SealedBox } from "./crypto/aead";
+} from "./crypto/account-backup.ts";
+import { importAesKey, openText, sealJson, type SealedBox } from "./crypto/aead.ts";
 import {
   appKeyFrom,
   certifyDevice,
@@ -33,7 +33,7 @@ import {
   type Access,
   type CertifiedDevice,
   type KeyGrant,
-} from "./crypto/grants";
+} from "./crypto/grants.ts";
 import {
   createAppCrypto,
   deriveRecoveryKeys,
@@ -46,8 +46,8 @@ import {
   importPrivateJwk,
   recoveryVerifier,
   type AppCrypto,
-} from "./crypto/keys";
-import { generateRecoverySecret, mnemonicToSecret, secretToMnemonic } from "./crypto/mnemonic";
+} from "./crypto/keys.ts";
+import { generateRecoverySecret, mnemonicToSecret, secretToMnemonic } from "./crypto/mnemonic.ts";
 import {
   acceptPairingInvite,
   approvePairing,
@@ -58,8 +58,8 @@ import {
   type PairingApproval,
   type PairingSession,
   type PendingInvite,
-} from "./crypto/pairing";
-import { SyncError, type SyncErrorCode } from "./errors";
+} from "./crypto/pairing.ts";
+import { SyncError, type SyncErrorCode } from "./errors.ts";
 import {
   arrayOf,
   isBoolean,
@@ -71,8 +71,8 @@ import {
   nullable,
   parseJson,
   shape,
-} from "./json";
-import type { StorageWrite, SyncStorage } from "./storage/types";
+} from "./json.ts";
+import type { StorageWrite, SyncStorage } from "./storage/types.ts";
 import type {
   DeviceAuth,
   DeviceRecord,
@@ -82,7 +82,7 @@ import type {
   RotatedDevice,
   SequencedOp,
   SyncTransport,
-} from "./transport/types";
+} from "./transport/types.ts";
 
 const PUSH_BATCH = 100;
 const PULL_LIMIT = 500;

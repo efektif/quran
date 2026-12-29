@@ -1,10 +1,10 @@
-import type { SyncAppId } from "../apps";
-import { isEncryptedAccountBackup, type EncryptedAccountBackup } from "../crypto/account-backup";
-import { isWrappedGrant, type WrappedGrant } from "../crypto/grants";
-import { isPairingApproval, isPairingResponse, type PairingApproval, type PairingResponse } from "../crypto/pairing";
-import { SYNC_ERROR_CODES, SyncError } from "../errors";
-import { arrayOf, isCount, isObject, literal, nullable, parseJson, shape, type Guard } from "../json";
-import { signRequest, type RelayRequest, type RelayResponse } from "./signing";
+import type { SyncAppId } from "../apps.ts";
+import { isEncryptedAccountBackup, type EncryptedAccountBackup } from "../crypto/account-backup.ts";
+import { isWrappedGrant, type WrappedGrant } from "../crypto/grants.ts";
+import { isPairingApproval, isPairingResponse, type PairingApproval, type PairingResponse } from "../crypto/pairing.ts";
+import { SYNC_ERROR_CODES, SyncError } from "../errors.ts";
+import { arrayOf, isCount, isObject, literal, nullable, parseJson, shape, type Guard } from "../json.ts";
+import { signRequest, type RelayRequest, type RelayResponse } from "./signing.ts";
 import {
   isEncryptedSnapshot,
   isListedDevice,
@@ -20,7 +20,7 @@ import {
   type RecoveryData,
   type SyncTransport,
   type VaultCreation,
-} from "./types";
+} from "./types.ts";
 
 type Call<T> = {
   readonly method: "GET" | "POST" | "PUT" | "DELETE";

@@ -1,8 +1,8 @@
-import { randomBytes, sha256, toBase64Url, toHex, utf8, fromBase64Url, type Bytes } from "../bytes";
-import type { SyncAppId } from "../apps";
-import { SyncError } from "../errors";
-import { importAesKey } from "./aead";
-import { assertRecoverySecret } from "./mnemonic";
+import { randomBytes, sha256, toBase64Url, toHex, utf8, fromBase64Url, type Bytes } from "../bytes.ts";
+import type { SyncAppId } from "../apps.ts";
+import { SyncError } from "../errors.ts";
+import { importAesKey } from "./aead.ts";
+import { assertRecoverySecret } from "./mnemonic.ts";
 
 const DOMAIN = "efektif-sync/v1";
 

@@ -1,4 +1,4 @@
-import type { StorageWrite, SyncStorage } from "./types";
+import type { StorageWrite, SyncStorage } from "./types.ts";
 
 export class MemorySyncStorage implements SyncStorage {
   readonly #entries = new Map<string, string>();

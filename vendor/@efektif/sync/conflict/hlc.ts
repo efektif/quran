@@ -1,5 +1,5 @@
-import { SyncError } from "../errors";
-import { isString, type Guard, shape } from "../json";
+import { SyncError } from "../errors.ts";
+import { isString, type Guard, shape } from "../json.ts";
 
 /**
  * Hybrid Logical Clock: wall time where clocks agree, a logical counter where

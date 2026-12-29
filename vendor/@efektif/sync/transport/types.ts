@@ -1,15 +1,15 @@
-import { isSyncAppId, type SyncAppId } from "../apps";
-import type { EncryptedAccountBackup } from "../crypto/account-backup";
-import { isSealedBox, type SealedBox } from "../crypto/aead";
+import { isSyncAppId, type SyncAppId } from "../apps.ts";
+import type { EncryptedAccountBackup } from "../crypto/account-backup.ts";
+import { isSealedBox, type SealedBox } from "../crypto/aead.ts";
 import {
   isDeviceCert,
   isWrappedGrant,
   type CertifiedDevice,
   type DeviceCert,
   type WrappedGrant,
-} from "../crypto/grants";
-import type { PairingApproval, PairingResponse } from "../crypto/pairing";
-import { arrayOf, isCount, isString, literal, nullable, shape } from "../json";
+} from "../crypto/grants.ts";
+import type { PairingApproval, PairingResponse } from "../crypto/pairing.ts";
+import { arrayOf, isCount, isString, literal, nullable, shape } from "../json.ts";
 
 /** Identifies and signs for one device. */
 export type DeviceAuth = { readonly vaultId: string; readonly deviceId: string; readonly signingKey: CryptoKey };

@@ -1,6 +1,6 @@
-import { SyncError } from "../errors";
-import { arrayOf, canonicalJson, detach, nullable, own, recordOf, shape, type Guard } from "../json";
-import { compareHlc, isHlc, type Hlc } from "./hlc";
+import { SyncError } from "../errors.ts";
+import { arrayOf, canonicalJson, detach, nullable, own, recordOf, shape, type Guard } from "../json.ts";
+import { compareHlc, isHlc, type Hlc } from "./hlc.ts";
 
 /** Ayah count of surah 1..114 (Hafs, Kufan count). */
 const AYAH_COUNTS: readonly number[] = [

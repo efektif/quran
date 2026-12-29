@@ -1,10 +1,10 @@
-import { isSyncAppId, type SyncAppId } from "../apps";
-import { fromBase64Url, fromUtf8, randomBytes, randomId, toBase64Url, utf8, type Bytes } from "../bytes";
-import { SyncError } from "../errors";
-import { arrayOf, isString, literal, nullable, parseJson, shape } from "../json";
-import { importAesKey, isSealedBox, openText, sealJson, type SealedBox } from "./aead";
-import { isKeyGrant, type Access, type KeyGrant } from "./grants";
-import { ecdh, generateAgreementKeyPair, hkdf } from "./keys";
+import { isSyncAppId, type SyncAppId } from "../apps.ts";
+import { fromBase64Url, fromUtf8, randomBytes, randomId, toBase64Url, utf8, type Bytes } from "../bytes.ts";
+import { SyncError } from "../errors.ts";
+import { arrayOf, isString, literal, nullable, parseJson, shape } from "../json.ts";
+import { importAesKey, isSealedBox, openText, sealJson, type SealedBox } from "./aead.ts";
+import { isKeyGrant, type Access, type KeyGrant } from "./grants.ts";
+import { ecdh, generateAgreementKeyPair, hkdf } from "./keys.ts";
 
 export const PAIRING_TTL_MS = 90_000;
 export const MAX_PAIRING_TTL_MS = 10 * 60_000;

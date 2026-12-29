@@ -131,8 +131,12 @@ export const createQuranState: StateCreator<QuranState> = (set, get) => ({
   },
 
   lastViewed: null,
-  setLastViewed: (surahNumber, ayahNumber) =>
-    set({ lastViewed: { surahNumber, ayahNumber, timestamp: Date.now() } }),
+  setLastViewed: (surahNumber, ayahNumber) => {
+    // Always later than the position it replaces, which may come from a synced
+    // device whose clock is ahead of this one.
+    const timestamp = Math.max(Date.now(), (get().lastViewed?.timestamp ?? 0) + 1);
+    set({ lastViewed: { surahNumber, ayahNumber, timestamp } });
+  },
 
   readingLog: {},
   logAyahRead: (surahNumber, ayahNumber, dayKey) => {

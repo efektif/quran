@@ -1,7 +1,7 @@
-import { isEncryptedAccountBackup, type EncryptedAccountBackup } from "../crypto/account-backup";
-import type { SealedBox } from "../crypto/aead";
-import type { WrappedGrant } from "../crypto/grants";
-import { importPublicKey, recoveryVerifier } from "../crypto/keys";
+import { isEncryptedAccountBackup, type EncryptedAccountBackup } from "../crypto/account-backup.ts";
+import type { SealedBox } from "../crypto/aead.ts";
+import type { WrappedGrant } from "../crypto/grants.ts";
+import { importPublicKey, recoveryVerifier } from "../crypto/keys.ts";
 import {
   isPairingApproval,
   isPairingResponse,
@@ -9,11 +9,11 @@ import {
   PAIRING_APPROVAL_WINDOW_MS,
   type PairingApproval,
   type PairingResponse,
-} from "../crypto/pairing";
-import { SyncError, type SyncErrorCode } from "../errors";
-import { arrayOf, canonicalJson, isCount, isString, parseJson, shape, type Guard } from "../json";
-import { RelayClient } from "./client";
-import { verifyRequest, type RelayRequest, type RelayResponse } from "./signing";
+} from "../crypto/pairing.ts";
+import { SyncError, type SyncErrorCode } from "../errors.ts";
+import { arrayOf, canonicalJson, isCount, isString, parseJson, shape, type Guard } from "../json.ts";
+import { RelayClient } from "./client.ts";
+import { verifyRequest, type RelayRequest, type RelayResponse } from "./signing.ts";
 import {
   isDeviceRecord,
   isEncryptedOp,
@@ -26,7 +26,7 @@ import {
   type KeyRotation,
   type ListedDevice,
   type SequencedOp,
-} from "./types";
+} from "./types.ts";
 
 const MAX_CLOCK_SKEW_MS = 5 * 60_000;
 const MAX_BATCH = 500;

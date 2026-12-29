@@ -1,4 +1,4 @@
-import { SyncError } from "./errors";
+import { SyncError } from "./errors.ts";
 
 export type JsonValue =
   | string

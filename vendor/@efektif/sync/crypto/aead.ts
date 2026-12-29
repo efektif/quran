@@ -1,6 +1,6 @@
-import { fromBase64Url, fromUtf8, randomBytes, toBase64Url, utf8, type Bytes } from "../bytes";
-import { SyncError } from "../errors";
-import { isString, shape } from "../json";
+import { fromBase64Url, fromUtf8, randomBytes, toBase64Url, utf8, type Bytes } from "../bytes.ts";
+import { SyncError } from "../errors.ts";
+import { isString, shape } from "../json.ts";
 
 const IV_BYTES = 12;
 

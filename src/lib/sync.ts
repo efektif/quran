@@ -196,6 +196,8 @@ export class QuranSync {
         if (changes.length > 0) {
           for (const change of changes) await this.engine.enqueueChange(change);
           this.#agree(active, local);
+          // A read queued late can lose to a newer one already in the vault: show that one.
+          if (active.includes("progress") && this.#outdated(local)) this.#remoteChanged = true;
           continue;
         }
         // From here to the end nothing awaits, so no tap can slip in between.
@@ -284,6 +286,11 @@ export class QuranSync {
         SETTING_KEYS.filter((key) => key in valid).map((key) => [key, valid[key] as JsonValue]),
       ),
     };
+  }
+
+  #outdated({ progress: { lastViewed } }: Categories): boolean {
+    const known = this.#known().progress.lastViewed;
+    return lastViewed !== null && known !== null && known.timestamp > lastViewed.timestamp;
   }
 
   /** The vault's view of this device: local values fill what it does not know. */
@@ -403,8 +410,9 @@ function progressChanges(
   const target = { type: "quran", appId: "quran", recordId: "progress" } as const;
   const changes: SyncChange[] = [];
   if (after.lastViewed !== null && !samePosition(before.lastViewed, after.lastViewed)) {
-    const { surahNumber: surah, ayahNumber: ayah } = after.lastViewed;
-    changes.push({ ...target, lastRead: { surah, ayah } });
+    const { surahNumber: surah, ayahNumber: ayah, timestamp } = after.lastViewed;
+    const at = Number.isFinite(timestamp) ? Math.max(0, timestamp) : 0;
+    changes.push({ ...target, lastRead: { surah, ayah, at } });
   }
   for (const [cycle, ranges] of Object.entries(after.khatams)) {
     const khatam = Number(cycle);

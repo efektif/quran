@@ -1,8 +1,8 @@
-import { isSyncAppId, type SyncAppId } from "../apps";
-import { fromBase64Url, toBase64Url, type Bytes } from "../bytes";
-import { SyncError } from "../errors";
-import { isCount, isObject, isString, literal, parseJson, recordOf, shape, type Guard } from "../json";
-import { importAesKey, isSealedBox, openText, sealJson, type SealedBox } from "./aead";
+import { isSyncAppId, type SyncAppId } from "../apps.ts";
+import { fromBase64Url, toBase64Url, type Bytes } from "../bytes.ts";
+import { SyncError } from "../errors.ts";
+import { isCount, isObject, isString, literal, parseJson, recordOf, shape, type Guard } from "../json.ts";
+import { importAesKey, isSealedBox, openText, sealJson, type SealedBox } from "./aead.ts";
 import {
   deriveAppKey,
   deriveCertKey,
@@ -14,7 +14,7 @@ import {
   hmac,
   importPublicKey,
   verifyHmac,
-} from "./keys";
+} from "./keys.ts";
 
 /**
  * What a device may open in one epoch. `full` devices hold the vault key and

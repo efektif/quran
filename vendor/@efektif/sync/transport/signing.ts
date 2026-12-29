@@ -1,6 +1,6 @@
-import { randomId, sha256, toHex, utf8 } from "../bytes";
-import { signText, verifyText } from "../crypto/keys";
-import type { DeviceAuth } from "./types";
+import { randomId, sha256, toHex, utf8 } from "../bytes.ts";
+import { signText, verifyText } from "../crypto/keys.ts";
+import type { DeviceAuth } from "./types.ts";
 
 export type RelayRequest = {
   readonly method: string;

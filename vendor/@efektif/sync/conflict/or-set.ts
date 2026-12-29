@@ -1,5 +1,5 @@
-import { arrayOf, canonicalJson, cloneJson, detach, isJson, literal, own, recordOf, shape, type Guard, type JsonValue } from "../json";
-import { decodeHlc, encodeHlc, type Hlc } from "./hlc";
+import { arrayOf, canonicalJson, cloneJson, detach, isJson, literal, own, recordOf, shape, type Guard, type JsonValue } from "../json.ts";
+import { decodeHlc, encodeHlc, type Hlc } from "./hlc.ts";
 
 /** An encoded `Hlc`: unique per write. */
 export type Tag = string;

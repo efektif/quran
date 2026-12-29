@@ -1,5 +1,5 @@
-import { canonicalJson, cloneJson, detach, isBoolean, isJson, own, recordOf, shape, type JsonValue } from "../json";
-import { compareHlc, isHlc, type Hlc } from "./hlc";
+import { canonicalJson, cloneJson, detach, isBoolean, isJson, own, recordOf, shape, type JsonValue } from "../json.ts";
+import { compareHlc, isHlc, type Hlc } from "./hlc.ts";
 
 type LwwField = { readonly value: JsonValue; readonly deleted: boolean; readonly hlc: Hlc };
 

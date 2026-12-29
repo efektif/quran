@@ -1,6 +1,6 @@
-import { SyncError } from "../errors";
-import { arrayOf, isString, parseJson, type Guard } from "../json";
-import type { StorageWrite, SyncStorage } from "./types";
+import { SyncError } from "../errors.ts";
+import { arrayOf, isString, parseJson, type Guard } from "../json.ts";
+import type { StorageWrite, SyncStorage } from "./types.ts";
 
 type WebStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 

@@ -4,39 +4,39 @@
  * can be linked later and only ever holds an encrypted copy of the phrase.
  * Start with `SyncEngine.open`.
  */
-export * from "./engine";
-export { SYNC_APPS, isSyncAppId, type SyncAppId } from "./apps";
-export { SYNC_ERROR_CODES, SyncError, type SyncErrorCode } from "./errors";
-export { canonicalJson, type JsonValue } from "./json";
-export type { Bytes } from "./bytes";
+export * from "./engine.ts";
+export { SYNC_APPS, isSyncAppId, type SyncAppId } from "./apps.ts";
+export { SYNC_ERROR_CODES, SyncError, type SyncErrorCode } from "./errors.ts";
+export { canonicalJson, type JsonValue } from "./json.ts";
+export type { Bytes } from "./bytes.ts";
 
 export {
   generateRecoverySecret,
   mnemonicToSecret,
   normalizeMnemonic,
   secretToMnemonic,
-} from "./crypto/mnemonic";
-export { WORDLIST } from "./crypto/wordlist";
-export * from "./crypto/keys";
-export * from "./crypto/aead";
-export * from "./crypto/grants";
-export * from "./crypto/account-backup";
-export * from "./crypto/pairing";
+} from "./crypto/mnemonic.ts";
+export { WORDLIST } from "./crypto/wordlist.ts";
+export * from "./crypto/keys.ts";
+export * from "./crypto/aead.ts";
+export * from "./crypto/grants.ts";
+export * from "./crypto/account-backup.ts";
+export * from "./crypto/pairing.ts";
 
-export * from "./conflict/hlc";
-export * from "./conflict/lww";
-export * from "./conflict/or-set";
-export * from "./conflict/append-log";
-export * from "./conflict/quran";
-export * from "./conflict/versioned";
-export type { RecordStates, RecordType, RecordViews, SyncChange } from "./conflict/records";
+export * from "./conflict/hlc.ts";
+export * from "./conflict/lww.ts";
+export * from "./conflict/or-set.ts";
+export * from "./conflict/append-log.ts";
+export * from "./conflict/quran.ts";
+export * from "./conflict/versioned.ts";
+export type { RecordStates, RecordType, RecordViews, SyncChange } from "./conflict/records.ts";
 
-export type { StorageWrite, SyncStorage } from "./storage/types";
-export { MemorySyncStorage } from "./storage/memory";
-export { LocalStorageSyncStorage } from "./storage/local-storage";
-export { IndexedDbSyncStorage } from "./storage/indexed-db";
+export type { StorageWrite, SyncStorage } from "./storage/types.ts";
+export { MemorySyncStorage } from "./storage/memory.ts";
+export { LocalStorageSyncStorage } from "./storage/local-storage.ts";
+export { IndexedDbSyncStorage } from "./storage/indexed-db.ts";
 
-export type * from "./transport/types";
-export { signRequest, verifyRequest, type RelayRequest, type RelayResponse } from "./transport/signing";
-export { HttpRelayTransport, normalizeRelayUrl, type HttpRelayOptions } from "./transport/http";
-export { InMemoryRelay, InMemoryRelayTransport, type InMemoryRelayOptions } from "./transport/memory";
+export type * from "./transport/types.ts";
+export { signRequest, verifyRequest, type RelayRequest, type RelayResponse } from "./transport/signing.ts";
+export { HttpRelayTransport, normalizeRelayUrl, type HttpRelayOptions } from "./transport/http.ts";
+export { InMemoryRelay, InMemoryRelayTransport, type InMemoryRelayOptions } from "./transport/memory.ts";

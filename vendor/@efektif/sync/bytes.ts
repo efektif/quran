@@ -1,4 +1,4 @@
-import { SyncError } from "./errors";
+import { SyncError } from "./errors.ts";
 
 /** ArrayBuffer-backed bytes: what WebCrypto accepts (a SharedArrayBuffer view is not). */
 export type Bytes = Uint8Array<ArrayBuffer>;

@@ -1,5 +1,5 @@
-import { SyncError } from "../errors";
-import type { StorageWrite, SyncStorage } from "./types";
+import { SyncError } from "../errors.ts";
+import type { StorageWrite, SyncStorage } from "./types.ts";
 
 const STORE = "entries";
 

@@ -1,9 +1,9 @@
-import { fromBase64Url, randomBytes, toBase64Url, utf8, type Bytes } from "../bytes";
-import { SyncError } from "../errors";
-import { canonicalJson, isCount, isString, literal, shape, type Guard } from "../json";
-import { importAesKey, isSealedBox, open, seal, type SealedBox } from "./aead";
-import { deriveRecoveryKeys, hkdf } from "./keys";
-import { assertRecoverySecret } from "./mnemonic";
+import { fromBase64Url, randomBytes, toBase64Url, utf8, type Bytes } from "../bytes.ts";
+import { SyncError } from "../errors.ts";
+import { canonicalJson, isCount, isString, literal, shape, type Guard } from "../json.ts";
+import { importAesKey, isSealedBox, open, seal, type SealedBox } from "./aead.ts";
+import { deriveRecoveryKeys, hkdf } from "./keys.ts";
+import { assertRecoverySecret } from "./mnemonic.ts";
 
 export const PBKDF2_ITERATIONS = 600_000;
 /** Upper bound so a hostile envelope cannot freeze the device. */

@@ -1,11 +1,11 @@
-import type { SyncAppId } from "../apps";
-import { randomId } from "../bytes";
-import { SyncError } from "../errors";
-import { cloneJson, literal, type Guard, type JsonValue } from "../json";
-import { appendToLog, emptyLog, isAppendLog, mergeLog, readLog, type AppendLog, type LogEntry } from "./append-log";
-import type { Hlc } from "./hlc";
-import { deleteLww, emptyLww, isLwwMap, mergeLww, readLww, setLww, type LwwMap } from "./lww";
-import { emptyOrSet, isOrSet, mergeOrSet, orSetAddDelta, orSetRemoveDelta, readOrSet, type OrSet } from "./or-set";
+import type { SyncAppId } from "../apps.ts";
+import { randomId } from "../bytes.ts";
+import { SyncError } from "../errors.ts";
+import { cloneJson, literal, type Guard, type JsonValue } from "../json.ts";
+import { appendToLog, emptyLog, isAppendLog, mergeLog, readLog, type AppendLog, type LogEntry } from "./append-log.ts";
+import type { Hlc } from "./hlc.ts";
+import { deleteLww, emptyLww, isLwwMap, mergeLww, readLww, setLww, type LwwMap } from "./lww.ts";
+import { emptyOrSet, isOrSet, mergeOrSet, orSetAddDelta, orSetRemoveDelta, readOrSet, type OrSet } from "./or-set.ts";
 import {
   currentKhatam,
   emptyQuran,
@@ -18,7 +18,7 @@ import {
   type AyahPosition,
   type QuranState,
   type QuranView,
-} from "./quran";
+} from "./quran.ts";
 import {
   emptyVersioned,
   isVersionedDoc,
@@ -28,7 +28,7 @@ import {
   type VersionedDoc,
   type VersionedEdit,
   type VersionedView,
-} from "./versioned";
+} from "./versioned.ts";
 
 export type RecordStates = {
   lww: LwwMap;
@@ -82,7 +82,11 @@ export type SyncChange =
   /** History. Pass `entryId` when the event already has a stable id. */
   | (Target<"log"> & { readonly entryId?: string; readonly data: JsonValue })
   | (Target<"quran", "quran"> & {
-      readonly lastRead?: AyahPosition;
+      /**
+       * Pass `at` (ms) when the position was read before this call, so a read
+       * queued late does not beat a newer one. A time in the future counts as now.
+       */
+      readonly lastRead?: AyahPosition & { readonly at?: number };
       /** Counts towards `khatam`, or the current one. */
       readonly read?: { readonly khatam?: number; readonly from: AyahPosition; readonly to: AyahPosition };
       readonly startKhatam?: number | "next";
@@ -120,6 +124,14 @@ export function detachChange(change: SyncChange): SyncChange {
     case "versioned":
       return { ...change, value: cloneJson(change.value) };
   }
+}
+
+/** The stamp of something that happened at `at`, never later than `hlc`. */
+function stampAt(hlc: Hlc, at: number | undefined): Hlc {
+  if (at === undefined) return hlc;
+  if (!Number.isFinite(at) || at < 0) throw new SyncError("invalid_input", "Invalid reading time.");
+  const wall = Math.floor(at);
+  return wall < hlc.wall ? { wall, counter: 0, node: hlc.node } : hlc;
 }
 
 /**
@@ -162,7 +174,9 @@ export function buildDelta(
         cycle = change.startKhatam === "next" ? cycle + 1 : change.startKhatam;
         delta = startKhatam(delta, cycle);
       }
-      if (change.lastRead !== undefined) delta = setLastRead(delta, change.lastRead, hlc);
+      if (change.lastRead !== undefined) {
+        delta = setLastRead(delta, change.lastRead, stampAt(hlc, change.lastRead.at));
+      }
       if (change.read !== undefined) {
         delta = markAyahsRead(delta, change.read.khatam ?? cycle, change.read.from, change.read.to);
       }

@@ -1,5 +1,5 @@
-import { canonicalJson, cloneJson, detach, isJson, own, recordOf, shape, type JsonValue } from "../json";
-import { compareHlc, isHlc, type Hlc } from "./hlc";
+import { canonicalJson, cloneJson, detach, isJson, own, recordOf, shape, type JsonValue } from "../json.ts";
+import { compareHlc, isHlc, type Hlc } from "./hlc.ts";
 
 type StoredEntry = { readonly data: JsonValue; readonly hlc: Hlc };
 export type LogEntry = { readonly id: string; readonly at: number; readonly data: JsonValue };

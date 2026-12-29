@@ -1,6 +1,6 @@
-import { randomBytes, sha256, type Bytes } from "../bytes";
-import { SyncError } from "../errors";
-import { WORDLIST } from "./wordlist";
+import { randomBytes, sha256, type Bytes } from "../bytes.ts";
+import { SyncError } from "../errors.ts";
+import { WORDLIST } from "./wordlist.ts";
 
 export const RECOVERY_SECRET_BYTES = 32;
 export const MNEMONIC_WORDS = 24;

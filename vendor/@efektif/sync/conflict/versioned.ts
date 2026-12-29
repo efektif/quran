@@ -1,6 +1,6 @@
-import { canonicalJson, cloneJson, detach, isBoolean, isJson, own, shape, isObject, type Guard, type JsonValue } from "../json";
-import { encodeHlc, decodeHlc, type Hlc } from "./hlc";
-import { isTag, isTombstones, type Tag } from "./or-set";
+import { canonicalJson, cloneJson, detach, isBoolean, isJson, own, shape, isObject, type Guard, type JsonValue } from "../json.ts";
+import { encodeHlc, decodeHlc, type Hlc } from "./hlc.ts";
+import { isTag, isTombstones, type Tag } from "./or-set.ts";
 
 type Version = { readonly value: JsonValue; readonly deleted: boolean };
 

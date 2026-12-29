@@ -1,6 +1,6 @@
-import { SyncError } from "../errors";
-import { RelayClient } from "./client";
-import type { RelayRequest, RelayResponse } from "./signing";
+import { SyncError } from "../errors.ts";
+import { RelayClient } from "./client.ts";
+import type { RelayRequest, RelayResponse } from "./signing.ts";
 
 export type HttpRelayOptions = {
   readonly fetch?: typeof fetch;
