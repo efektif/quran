@@ -122,6 +122,16 @@ body {
   }
 }
 
+/* Plan progress grows from the left when pages are recorded. */
+.progress-fill {
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .progress-fill {
+    transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+
 .font-arabic {
   font-family:
     var(--font-amiri-quran), "Amiri Quran", "Scheherazade New", "Traditional Arabic", serif;

@@ -87,7 +87,11 @@ function StatusSection() {
 
 const CATEGORY_LABELS: readonly { id: SyncCategory; label: string; detail: string }[] = [
   { id: "bookmarks", label: "Bookmark", detail: "Ayat yang kamu simpan" },
-  { id: "progress", label: "Progres baca", detail: "Posisi terakhir dan ayat yang sudah dibaca" },
+  {
+    id: "progress",
+    label: "Progres baca",
+    detail: "Posisi terakhir, ayat yang sudah dibaca, dan rencana khatam",
+  },
   { id: "settings", label: "Pengaturan", detail: "Tema, terjemahan, mode baca, dan metode sholat" },
 ];
 

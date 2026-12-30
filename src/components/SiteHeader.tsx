@@ -177,6 +177,16 @@ function SettingsMenu() {
             onSelect={setEnTranslation}
           />
 
+          <MenuSection title="Target baca">
+            <Link
+              href="/khatam/"
+              onClick={() => setOpen(false)}
+              className="motion-fade flex min-h-11 w-full items-center rounded-sm border border-border px-3 text-sm font-medium hover:border-primary"
+            >
+              Khatam Planner
+            </Link>
+          </MenuSection>
+
           <MenuSection title="Sync & Perangkat">
             <SyncLink onNavigate={() => setOpen(false)} />
           </MenuSection>

@@ -15,6 +15,7 @@ import {
   type SyncTransport,
 } from "../../vendor/@efektif/sync";
 import { currentKhatamView } from "./khatam";
+import { createPlan, recordUpTo } from "./khatamPlanner";
 import { createQuranState, type QuranState } from "./store";
 import { QuranSync } from "./sync";
 import { createSyncSettings } from "./syncSettings";
@@ -504,13 +505,50 @@ describe("send to device", () => {
     const { a, b } = await twoDevices({ bookmarks: [{ surah: 1, ayah: 1, createdAt: 1 }] });
     const before = b.store.getState().bookmarks;
 
-    const { id } = await sendToDevice(a.sync.engine, "quran", { content: "https://quran.efektif.app/surah/2/" });
+    const { id } = await sendToDevice(a.sync.engine, "quran", {
+      content: "https://quran.efektif.app/surah/2/",
+    });
     await converge(a, b);
-    expect(readInbox(b.sync.engine, "quran")).toMatchObject([{ id, kind: "url", fromDeviceName: "Laptop" }]);
+    expect(readInbox(b.sync.engine, "quran")).toMatchObject([
+      { id, kind: "url", fromDeviceName: "Laptop" },
+    ]);
     expect(b.store.getState().bookmarks).toEqual(before);
 
     await dismissSend(b.sync.engine, "quran", id);
     await converge(b, a);
     expect(a.sync.engine.getRecord("quran", "lww", "send")).toEqual({});
+  });
+});
+
+describe("khatam plan", () => {
+  const plan = createPlan({ targetDays: 30, today: TODAY, now: 1_000, id: "plan-1" });
+  const readTo = (device: Device, page: number) => {
+    const current = device.store.getState().khatamPlan;
+    if (current) device.store.getState().setKhatamPlan(recordUpTo(current, page, TODAY));
+  };
+  const pages = (device: Device) => device.store.getState().khatamPlan?.currentPage;
+
+  it("reaches a paired device", async () => {
+    const { a, b } = await twoDevices({ khatamPlan: plan });
+    expect(b.store.getState().khatamPlan).toEqual(plan);
+    readTo(b, 12);
+    await converge(a, b);
+    expect(pages(a)).toBe(12);
+  });
+
+  it("converges without lowering progress when the lower device writes last", async () => {
+    const { a, b } = await twoDevices({ khatamPlan: plan });
+    a.cable.plugged = false;
+    b.cable.plugged = false;
+    readTo(a, 20);
+    await a.sync.flush();
+    readTo(b, 5);
+    await b.sync.flush();
+    a.cable.plugged = true;
+    b.cable.plugged = true;
+    await converge(a, b);
+    await converge(a, b);
+    expect([pages(a), pages(b)]).toEqual([20, 20]);
+    expect(a.store.getState().khatamPlan).toEqual(b.store.getState().khatamPlan);
   });
 });

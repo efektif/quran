@@ -12,6 +12,7 @@ import {
 import { create } from "zustand";
 
 import { isKhatams, type Khatams } from "./khatam";
+import { isKhatamPlan, type KhatamPlan } from "./khatamPlanner";
 import { safeLocalStorage } from "./persistedState";
 import type { LastViewed } from "./store";
 
@@ -31,7 +32,12 @@ export type SyncCategory = (typeof SYNC_CATEGORIES)[number];
 export interface SyncShadow {
   /** "surah:ayah" → when it was saved. */
   bookmarks: Record<string, number> | null;
-  progress: { lastViewed: LastViewed | null; khatams: Khatams } | null;
+  progress: {
+    lastViewed: LastViewed | null;
+    khatams: Khatams;
+    /** Absent in agreements saved before the planner existed. */
+    plan?: KhatamPlan | null;
+  } | null;
   settings: Record<string, JsonValue> | null;
 }
 
@@ -84,6 +90,8 @@ const VALIDATORS: { [K in keyof SyncSettings]: (value: unknown) => value is Sync
       shape<NonNullable<SyncShadow["progress"]>>({
         lastViewed: nullable(isLastViewed),
         khatams: isKhatams,
+        plan: (value): value is KhatamPlan | null | undefined =>
+          value === undefined || value === null || isKhatamPlan(value),
       }),
     ),
     settings: nullable(recordOf(isJson)),

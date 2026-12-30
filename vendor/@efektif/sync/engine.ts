@@ -175,9 +175,13 @@ export type SyncDiagnostics = {
   readonly accountLinked: boolean;
 };
 
+/** Device-local persistence and relay connection for one engine. */
 export type SyncEngineOptions = {
+  /** Relay client used to exchange encrypted records. */
   readonly transport: SyncTransport;
+  /** Dedicated store for this device. Open only one engine per store. */
   readonly storage: SyncStorage;
+  /** Clock returning milliseconds since the Unix epoch. */
   readonly now?: () => number;
   /**
    * Gets what a `subscribe` listener threw. Without it only a fixed message is
@@ -336,7 +340,14 @@ export class SyncEngine {
     this.#meta = this.#freshMeta("uninitialized");
   }
 
-  /** Loads what this device already has. Open one engine per storage. */
+  /**
+   * Load the device state before creating or joining a vault.
+   * @param options - Dedicated storage and a transport for the selected relay.
+   * @example
+   * const engine = await SyncEngine.open({
+   *   storage: new MemorySyncStorage(), transport: new InMemoryRelayTransport()
+   * });
+   */
   static async open(options: SyncEngineOptions): Promise<SyncEngine> {
     const engine = new SyncEngine(options);
     await engine.#load();

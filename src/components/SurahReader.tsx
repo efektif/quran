@@ -6,6 +6,7 @@ import { Suspense, useCallback, useEffect, useRef, type RefObject } from "react"
 
 import { useAudioPlayer } from "../lib/audio";
 import { BISMILLAH_TRANSLITERATION } from "../lib/constants";
+import { dayKey } from "../lib/khatamPlanner";
 import { useHasHydrated, useQuranStore, useReaderPositionStore } from "../lib/store";
 import { shouldIgnoreShortcut } from "../lib/shortcuts";
 import { REVISIT_EVENT } from "../lib/openSearchOverlay";
@@ -254,9 +255,14 @@ function ReadingPositionTracker({
 
   const markViewed = useCallback(
     (ayahNumber: number) => {
+      const previous = useReaderPositionStore.getState();
       useReaderPositionStore.setState({ surah: surahNumber, ayah: ayahNumber }, true);
+      if (previous) {
+        const position = { surah: surahNumber, ayah: ayahNumber };
+        useQuranStore.getState().trackKhatamPlan(previous, position, dayKey());
+      }
       setLastViewed(surahNumber, ayahNumber);
-      logAyahRead(surahNumber, ayahNumber, new Date().toLocaleDateString("en-CA"));
+      logAyahRead(surahNumber, ayahNumber, dayKey());
     },
     [surahNumber, setLastViewed, logAyahRead],
   );

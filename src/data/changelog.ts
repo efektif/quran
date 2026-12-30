@@ -6,6 +6,12 @@ export type ChangelogRelease = {
 /** User-facing releases, newest first. Sourced from git history and CHANGELOG.md. */
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    date: "2026-12-30",
+    items: [
+      "Khatam Planner: pilih target 30, 60, 90 hari atau sendiri, lihat bacaan harianmu, dan lanjut dari halaman berikutnya. Rencana ikut tersinkron ke perangkatmu.",
+    ],
+  },
+  {
     date: "2026-12-29",
     items: [
       "Sync & Perangkat: bookmark, posisi baca, progres khatam, dan pengaturan bisa ikut ke semua perangkatmu, terenkripsi ujung ke ujung dan tanpa perlu daftar.",

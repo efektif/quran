@@ -4,6 +4,7 @@ import { create, type StateCreator } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { markAyahRead, startNextKhatam, type Khatams } from "./khatam";
+import { advanceByReading, type KhatamPlan } from "./khatamPlanner";
 import { safeLocalStorage, sanitizePersistedState } from "./persistedState";
 
 export type Theme = "dark" | "light";
@@ -67,6 +68,18 @@ export interface QuranState {
   /** Ayat read per khatam; unlike `lastViewed` it never goes backwards. */
   khatams: Khatams;
   startKhatam: () => void;
+
+  /** Reading target in mushaf pages; see khatamPlanner.ts. */
+  khatamPlan: KhatamPlan | null;
+  setKhatamPlan: (plan: KhatamPlan | null) => void;
+  /** Count plan pages while reading. Off until the reader asks for it. */
+  khatamAutoAdvance: boolean;
+  setKhatamAutoAdvance: (value: boolean) => void;
+  trackKhatamPlan: (
+    from: { surah: number; ayah: number },
+    to: { surah: number; ayah: number },
+    today: string,
+  ) => void;
 
   alKahfDismissedDay: string | null;
   dismissAlKahf: (dayKey: string) => void;
@@ -161,6 +174,17 @@ export const createQuranState: StateCreator<QuranState> = (set, get) => ({
 
   khatams: {},
   startKhatam: () => set({ khatams: startNextKhatam(get().khatams) }),
+
+  khatamPlan: null,
+  setKhatamPlan: (khatamPlan) => set({ khatamPlan }),
+  khatamAutoAdvance: false,
+  setKhatamAutoAdvance: (khatamAutoAdvance) => set({ khatamAutoAdvance }),
+  trackKhatamPlan: (from, to, today) => {
+    const { khatamPlan, khatamAutoAdvance } = get();
+    if (!khatamAutoAdvance || khatamPlan === null) return;
+    const next = advanceByReading(khatamPlan, from, to, today);
+    if (next !== khatamPlan) set({ khatamPlan: next });
+  },
 
   alKahfDismissedDay: null,
   dismissAlKahf: (dayKey) => set({ alKahfDismissedDay: dayKey }),

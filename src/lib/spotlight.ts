@@ -270,6 +270,10 @@ function actionEntries(context: SpotlightContext): ActionEntry[] {
       keywords: ["salat", "shalat", "waktu"],
     },
     {
+      item: { id: "open-khatam", title: "Buka Khatam Planner", target: { href: "/khatam/" } },
+      keywords: ["khatam", "target", "ramadan", "rencana", "harian"],
+    },
+    {
       item: { id: "open-sync", title: "Buka Sync & Perangkat", target: { href: "/sync/" } },
       keywords: ["sinkron", "sinkronisasi", "cadangan", "backup"],
     },

@@ -16,6 +16,7 @@ import {
 import type { StoreApi } from "zustand";
 
 import { ayahNumberOrNull, coversRange, type Khatams } from "./khatam";
+import { isKhatamPlan, mergePlans } from "./khatamPlanner";
 import { sanitizePersistedState } from "./persistedState";
 import type { Bookmark, LastViewed, QuranState } from "./store";
 import {
@@ -27,6 +28,7 @@ import {
 } from "./syncSettings";
 
 const APP: SyncAppId = "quran";
+const PLAN_RECORD = "khatam-plan";
 
 /**
  * Store fields that follow the reader to every device. Left out on purpose:
@@ -204,7 +206,13 @@ export class QuranSync {
         if (!this.#remoteChanged) return;
         this.#remoteChanged = false;
         const remote = this.#remote(local);
-        this.#store.setState(toStore(remote, active));
+        // The plan is merged, not replaced: a late write from another device
+        // must not lower it, and whatever the vault lacks is sent next round.
+        const vaultPlan = remote.progress.plan;
+        const plan = mergePlans(local.progress.plan ?? null, vaultPlan ?? null);
+        this.#store.setState(
+          toStore({ ...remote, progress: { ...remote.progress, plan } }, active),
+        );
         // What was applied, not what the store holds now: a subscriber may have
         // changed it already, and that still has to be sent.
         this.#agree(active, remote);
@@ -235,6 +243,7 @@ export class QuranSync {
       progress: {
         lastViewed: localIsNewer ? local.progress.lastViewed : remote.progress.lastViewed,
         khatams: mergeKhatams(local.progress.khatams, remote.progress.khatams),
+        plan: mergePlans(local.progress.plan ?? null, remote.progress.plan ?? null),
       },
       settings: remote.settings,
     };
@@ -264,6 +273,8 @@ export class QuranSync {
     const progress = this.engine.getRecord(APP, "quran", "progress");
     const settings = this.engine.getRecord(APP, "lww", "settings") ?? {};
     const lastRead = progress?.lastRead ?? null;
+    // Its own record, which versions without the planner never read.
+    const plan = this.engine.getRecord(APP, "lww", PLAN_RECORD)?.plan;
     const valid = sanitizePersistedState(settings);
     return {
       bookmarks: Object.fromEntries(
@@ -281,6 +292,7 @@ export class QuranSync {
         khatams: Object.fromEntries(
           (progress?.khatams ?? []).map(({ khatam, ranges }) => [String(khatam), ranges]),
         ),
+        plan: isKhatamPlan(plan) ? plan : null,
       },
       settings: Object.fromEntries(
         SETTING_KEYS.filter((key) => key in valid).map((key) => [key, valid[key] as JsonValue]),
@@ -303,6 +315,7 @@ export class QuranSync {
       progress: {
         lastViewed: progress.lastViewed ?? local.progress.lastViewed,
         khatams: progress.khatams,
+        plan: progress.plan,
       },
       settings: { ...local.settings, ...settings },
     };
@@ -332,6 +345,7 @@ function readStore(state: QuranState): Categories {
     progress: {
       lastViewed: position && ayahNumberOrNull(position) !== null ? lastViewed : null,
       khatams: state.khatams,
+      plan: state.khatamPlan,
     },
     settings: Object.fromEntries(SETTING_KEYS.map((key) => [key, state[key] as JsonValue])),
   };
@@ -345,7 +359,11 @@ function toStore(from: Categories, categories: readonly SyncCategory[]): Partial
         return { surah, ayah, createdAt };
       }),
     }),
-    ...(categories.includes("progress") && from.progress),
+    ...(categories.includes("progress") && {
+      lastViewed: from.progress.lastViewed,
+      khatams: from.progress.khatams,
+      khatamPlan: from.progress.plan ?? null,
+    }),
     // Only validated SETTING_KEYS get here.
     ...(categories.includes("settings") && (from.settings as Partial<QuranState>)),
   };
@@ -409,6 +427,10 @@ function progressChanges(
 ): SyncChange[] {
   const target = { type: "quran", appId: "quran", recordId: "progress" } as const;
   const changes: SyncChange[] = [];
+  if (after.plan && canonicalJson(before.plan ?? null) !== canonicalJson(after.plan)) {
+    const set = { plan: after.plan as unknown as JsonValue };
+    changes.push({ type: "lww", appId: APP, recordId: PLAN_RECORD, set });
+  }
   if (after.lastViewed !== null && !samePosition(before.lastViewed, after.lastViewed)) {
     const { surahNumber: surah, ayahNumber: ayah, timestamp } = after.lastViewed;
     const at = Number.isFinite(timestamp) ? Math.max(0, timestamp) : 0;
