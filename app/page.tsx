@@ -4,6 +4,7 @@ import { AlKahfReminder } from "../src/components/AlKahfReminder";
 import { HomeClient } from "../src/components/HomeClient";
 import { JsonLd } from "../src/components/JsonLd";
 import { PrayerWidget } from "../src/components/PrayerWidget";
+import { ReviewWidget } from "../src/components/ReviewWidget";
 import { SURAH_INDEX } from "../src/data/surah-index";
 import { getJuzMap } from "../src/lib/quran";
 import {
@@ -35,6 +36,7 @@ export default async function HomePage() {
       <div className="mt-4">
         <PrayerWidget />
       </div>
+      <ReviewWidget />
       <HomeClient surahs={SURAH_INDEX} juzMap={juzMap} />
       <AlKahfReminder />
     </>

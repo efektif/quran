@@ -9,7 +9,8 @@ import { matchesAyah } from "../lib/notes";
 import { reviewQueue, type ReviewEntry } from "../lib/reviewSchedule";
 import { useHasHydrated, useQuranStore } from "../lib/store";
 import type { NoteDraft } from "./AyahNoteEditor";
-import { DailyReview, formatDay, useReviewSchedule } from "./DailyReview";
+import { formatDay, useReviewSchedule } from "../lib/useReviewSchedule";
+import { DailyReview } from "./DailyReview";
 
 const loadEditor = () => import("./AyahNoteEditor");
 const AyahNoteEditor = lazy(async () => ({ default: (await loadEditor()).AyahNoteEditor }));

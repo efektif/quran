@@ -92,6 +92,11 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
   reviewing never writes reading position, Khatam or audio preferences (so the
   card plays audio inline instead of linking into the reader). Entries without
   a bookmark are ignored, not deleted.
+- The home Murajaah card (`ReviewWidget`) reads the schedule through
+  `src/lib/useReviewSchedule.ts`, never through `DailyReview`, which carries
+  the audio player. Its space is reserved by `data-review` from the head
+  script, so keep that condition matching when the card shows.
+- Time-dependent e2e tests pin the clock with `page.clock`.
 - Support/sedekah UI never appears on `/surah/*` or `/juz/*`, never opens by
   itself and never gates content.
 

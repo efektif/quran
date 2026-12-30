@@ -1,130 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 import { SURAH_INDEX } from "../data/surah-index";
 import { useAudioPlayer } from "../lib/audio";
 import { resolveTranslation, translationLabel } from "../lib/ayahDisplay";
 import {
-  enroll,
   intervalFor,
-  parseSchedule,
-  rate,
   readAyahText,
-  restore,
-  REVIEW_STORAGE_KEY,
-  serializeSchedule,
-  today,
-  unenroll,
   type DueAyah,
   type ReviewAyahText,
-  type ReviewEntry,
   type ReviewQueue,
   type ReviewRating,
-  type ReviewSchedule,
-  type ScheduleIssue,
 } from "../lib/reviewSchedule";
 import { useQuranStore } from "../lib/store";
+import { formatDay, type ReviewState } from "../lib/useReviewSchedule";
 import { AudioPlayerBar } from "./AudioPlayerBar";
 
-// --- The schedule in this browser -------------------------------------------
-
-const listeners = new Set<() => void>();
-/** Held here when storage is blocked or full, so reviewing still works. */
-let unsaved: string | null = null;
-
-function readRaw(): string | null {
-  if (unsaved !== null) return unsaved;
-  try {
-    return localStorage.getItem(REVIEW_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-/** Always starts from what is stored now, so another tab's ratings are kept. */
-function update(change: (schedule: ReviewSchedule) => ReviewSchedule) {
-  const { schedule } = parseSchedule(readRaw());
-  const next = change(schedule);
-  if (next === schedule) return;
-  const raw = serializeSchedule(next);
-  try {
-    localStorage.setItem(REVIEW_STORAGE_KEY, raw);
-    unsaved = null;
-  } catch {
-    unsaved = raw;
-  }
-  listeners.forEach((listener) => listener());
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener("storage", listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", listener);
-  };
-}
-
-/** The local day, looked at again when the reader comes back to the tab. */
-function subscribeDay(listener: () => void) {
-  const events = ["focus", "pageshow"];
-  events.forEach((event) => window.addEventListener(event, listener));
-  document.addEventListener("visibilitychange", listener);
-  return () => {
-    events.forEach((event) => window.removeEventListener(event, listener));
-    document.removeEventListener("visibilitychange", listener);
-  };
-}
-
-export interface ReviewState {
-  schedule: ReviewSchedule;
-  issue: ScheduleIssue | null;
-  day: string;
-  unsaved: boolean;
-  enroll: (keys: readonly string[]) => void;
-  unenroll: (key: string) => void;
-  restore: (key: string, entry: ReviewEntry) => void;
-  /** The days until the ayah returns, or null when the rating did not count. */
-  rate: (key: string, rating: ReviewRating) => number | null;
-}
-
-const actions: Pick<ReviewState, "enroll" | "unenroll" | "restore" | "rate"> = {
-  enroll: (keys) => update((schedule) => enroll(schedule, keys, today())),
-  unenroll: (key) => update((schedule) => unenroll(schedule, key)),
-  restore: (key, entry) => update((schedule) => restore(schedule, key, entry)),
-  rate: (key, rating) => {
-    let days: number | null = null;
-    update((schedule) => {
-      const result = rate(schedule, key, rating, today());
-      if (result._tag !== "Rated") return schedule;
-      days = result.intervalDays;
-      return result.schedule;
-    });
-    return days;
-  },
-};
-
-export function useReviewSchedule(): ReviewState {
-  const raw = useSyncExternalStore(subscribe, readRaw, () => null);
-  const day = useSyncExternalStore(
-    subscribeDay,
-    () => today(),
-    () => "",
-  );
-  const parsed = useMemo(() => parseSchedule(raw), [raw]);
-  return { ...parsed, ...actions, day, unsaved: unsaved !== null };
-}
-
 // --- The panel --------------------------------------------------------------
-
-const DAY_FORMAT = new Intl.DateTimeFormat("id-ID", {
-  day: "numeric",
-  month: "long",
-  timeZone: "UTC",
-});
-
-export const formatDay = (day: string) => DAY_FORMAT.format(new Date(`${day}T00:00:00Z`));
 
 interface DailyReviewProps {
   review: ReviewState;
@@ -351,7 +244,10 @@ function Answer({ item, text, onRetry }: { item: DueAyah; text: Loaded; onRetry:
       {translations.map((id) => (
         <div key={id} className="mt-3">
           <p className="label-caps mb-1">{translationLabel(id)}</p>
-          <p lang={id.startsWith("en.") ? "en" : undefined} className="text-base leading-7 text-text">
+          <p
+            lang={id.startsWith("en.") ? "en" : undefined}
+            className="text-base leading-7 text-text"
+          >
             {resolveTranslation(text, id)}
           </p>
         </div>

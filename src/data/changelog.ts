@@ -8,6 +8,7 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
     date: "2026-12-31",
     items: [
+      "Beranda kini menampilkan “Murajaah Hari Ini”: jumlah ayat yang menunggu diulang, atau tanda selesai beserta jadwal berikutnya. Kartu ini hanya muncul kalau kamu sudah menjadwalkan ayat.",
       "Murajaah Harian: jadwalkan ayat dari Bookmark (satu per satu atau per tag), coba ingat dulu, lalu nilai Ulangi, Lancar, atau Hafal. Ayat kembali setelah 1, 3, 7, 14, atau 30 hari. Jadwal dan penilaianmu hanya tersimpan di perangkat ini.",
     ],
   },

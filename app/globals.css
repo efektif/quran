@@ -162,6 +162,18 @@ html[data-resume] .resume-slot {
   min-height: 5.75rem;
 }
 
+/*
+ * Home Murajaah card: same trick. The head script sets data-review only when
+ * the card will show, so the slot holds the card's height until hydration.
+ */
+.review-slot {
+  display: none;
+}
+html[data-review] .review-slot {
+  display: block;
+  min-height: 5rem;
+}
+
 /* Shortcut hints: the head script sets data-mac before first paint. */
 html:not([data-mac]) .key-mac,
 html[data-mac] .key-other {

@@ -8,7 +8,11 @@ const LAST_VIEWED = { surahNumber: 18, ayahNumber: 5, timestamp: 1 };
 type Seed = { bookmarks: string[]; notes?: object; tags?: object; schedule?: string };
 
 /** Saved once, so a reload keeps whatever the page changed since. */
-async function open(page: Page, { bookmarks, notes = {}, tags = {}, schedule }: Seed) {
+async function open(
+  page: Page,
+  { bookmarks, notes = {}, tags = {}, schedule }: Seed,
+  path = "/bookmarks/",
+) {
   await page.addInitScript(
     ([store, saved, key]) => {
       if (localStorage.getItem("quran-store") !== null) return;
@@ -34,7 +38,7 @@ async function open(page: Page, { bookmarks, notes = {}, tags = {}, schedule }: 
       SCHEDULE,
     ],
   );
-  await page.goto("/bookmarks/");
+  await page.goto(path);
 }
 
 const panel = (page: Page) => page.getByRole("region", { name: "Murajaah Harian" });
@@ -262,5 +266,119 @@ for (const width of [320, 390, 768, 1280, 1440]) {
     const bar = await page.getByRole("region", { name: "Pemutar audio" }).boundingBox();
     const toast = await page.getByRole("button", { name: "Urungkan" }).boundingBox();
     expect(toast!.y + toast!.height).toBeLessThanOrEqual(bar!.y);
+  });
+}
+
+const widget = (page: Page) => page.getByRole("link", { name: /Murajaah Hari Ini/ });
+const listReady = (page: Page) => expect(page.getByRole("tab", { name: "Surah" })).toBeVisible();
+
+/** Entries as [ayah key, due day]; anything due later was reviewed on 30 December. */
+const scheduleOf = (...items: [string, string][]) =>
+  JSON.stringify({
+    version: 1,
+    entries: Object.fromEntries(items.map(([key, due]) => [key, { step: 1, due, reviewed: null }])),
+  });
+
+test("home shows no card until a bookmarked ayah is scheduled", async ({ page }) => {
+  await open(page, { bookmarks: ["1:1"], schedule: scheduleOf(["2:5", "2020-01-01"]) }, "/");
+  await listReady(page);
+  // The resume card proves the saved state has loaded.
+  await expect(page.getByRole("link", { name: /^Lanjutkan membaca/ })).toBeVisible();
+  await expect(widget(page)).toHaveCount(0);
+  await expect(page.locator(".review-slot")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveAttribute("data-review");
+});
+
+test("home counts due ayat and leaves the reading state alone", async ({ page }) => {
+  await open(
+    page,
+    {
+      bookmarks: ["1:1", "1:2", "1:3"],
+      schedule: scheduleOf(["1:1", "2020-01-01"], ["1:2", "2020-01-01"], ["1:3", "2999-01-01"]),
+    },
+    "/",
+  );
+  await expect(widget(page)).toContainText("2 ayat menunggu");
+  const before = await reading(page);
+  const entries = await saved(page);
+
+  await widget(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel(page)).toContainText("2 hari ini · 3 dijadwalkan");
+  expect(await reading(page)).toEqual(before);
+  expect(await saved(page)).toEqual(entries);
+});
+
+test("home says today is done, then refills at midnight", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 31, 23, 59) });
+  await open(page, { bookmarks: ["1:1"], schedule: scheduleOf(["1:1", "2027-01-01"]) }, "/");
+  await expect(widget(page)).toContainText("Selesai hari ini");
+  await expect(widget(page)).toContainText("Berikutnya 1 Januari");
+
+  // No focus or visibility event: the page is simply left open.
+  await page.clock.fastForward("02:00");
+  await expect(widget(page)).toContainText("1 ayat menunggu");
+});
+
+test("home follows another tab, and a return on a later day", async ({ page, context }) => {
+  await page.clock.install({ time: new Date(2026, 11, 31, 12, 0) });
+  await open(page, { bookmarks: ["1:1"] }, "/");
+  await listReady(page);
+  await expect(widget(page)).toHaveCount(0);
+
+  const other = await context.newPage();
+  await other.clock.install({ time: new Date(2026, 11, 31, 12, 0) });
+  await other.goto("/bookmarks/");
+  await other.getByRole("button", { name: "Jadwalkan semua (1)" }).click();
+  await expect(widget(page)).toContainText("1 ayat menunggu");
+
+  await reveal(other).click();
+  await rating(other, "Ulangi").click();
+  await expect(widget(page)).toContainText("Selesai hari ini");
+
+  await page.clock.setSystemTime(new Date(2027, 0, 1, 6, 0));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(widget(page)).toContainText("1 ayat menunggu");
+});
+
+for (const width of [320, 390, 768, 1280, 1440]) {
+  test(`home card fits and does not shift the page at ${width}px`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(2026, 11, 29, 12, 0));
+    await page.setViewportSize({ width, height: 700 });
+    const bookmarks = Array.from({ length: 286 }, (_, index) => `2:${index + 1}`);
+    const card = async (due: string, text: string) => {
+      await page.evaluate(
+        ([key, value]) => localStorage.setItem(key!, value!),
+        [SCHEDULE, scheduleOf(...bookmarks.map((key): [string, string] => [key, due]))],
+      );
+      const listTop = async () => (await page.getByRole("tab", { name: "Surah" }).boundingBox())!.y;
+      // The page as first painted: prerendered markup and the head script only.
+      await page.route("**/*.js", (route) => route.abort());
+      await page.reload();
+      await expect(widget(page)).toHaveCount(0);
+      const firstPaint = await listTop();
+      await page.unroute("**/*.js");
+      await page.reload();
+      await expect(widget(page)).toContainText(text);
+      // The card landed in the space that was held for it.
+      expect(await listTop()).toBe(firstPaint);
+      const box = (await widget(page).boundingBox())!;
+      expect(box.height).toBe(80);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      // Clear of the prayer card above and the list below.
+      const above = (await page.getByRole("link", { name: /Jadwal Sholat/ }).boundingBox())!;
+      const below = (await page.getByRole("tab", { name: "Surah" }).boundingBox())!;
+      expect(above.y + above.height).toBeLessThanOrEqual(box.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(below.y);
+    };
+
+    await open(page, { bookmarks }, "/");
+    await card("2020-01-01", "286 ayat menunggu");
+    // September is the longest month name.
+    await card("2027-09-30", "Berikutnya 30 September");
   });
 }
