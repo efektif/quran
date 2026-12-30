@@ -13,7 +13,7 @@ import {
 } from "../data/translation-sources";
 import { openSearchOverlay } from "../lib/openSearchOverlay";
 import { syncLabel, useSyncStore } from "../lib/syncSettings";
-import { MoonIcon, SearchIcon, SettingsIcon, SunIcon } from "./icons";
+import { MenuIcon, MoonIcon, SearchIcon, SettingsIcon, SunIcon } from "./icons";
 
 const NAV_ITEMS = [
   { href: "/", label: "Surah" },
@@ -40,28 +40,7 @@ export function SiteHeader() {
           Al-Quran
         </Link>
 
-        <nav className="flex min-w-0 flex-1 items-center" aria-label="Navigasi utama">
-          {NAV_ITEMS.map((item) => {
-            const active =
-              item.href === "/"
-                ? pathname === "/" || pathname.startsWith("/surah/") || pathname.startsWith("/juz/")
-                : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? (pathname === item.href ? "page" : "true") : undefined}
-                className={`motion-fade flex min-h-11 items-center rounded-sm px-2 text-sm sm:px-3 ${
-                  active
-                    ? "font-bold text-on-chrome underline decoration-gold decoration-2 underline-offset-8"
-                    : "font-medium text-on-chrome/80 hover:bg-on-chrome/10 hover:text-on-chrome"
-                }`}
-              >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
+        <MainNav pathname={pathname} />
 
         <button
           type="button"
@@ -90,6 +69,91 @@ export function SiteHeader() {
         <SettingsMenu />
       </div>
     </header>
+  );
+}
+
+function isActive(href: string, pathname: string): boolean {
+  return href === "/"
+    ? pathname === "/" || pathname.startsWith("/surah/") || pathname.startsWith("/juz/")
+    : pathname.startsWith(href);
+}
+
+function currentValue(href: string, pathname: string) {
+  if (!isActive(href, pathname)) return undefined;
+  return pathname === href ? "page" : "true";
+}
+
+/*
+ * Inline links need ~354px next to the three buttons, so narrower screens get a
+ * native popover (Esc, outside tap and focus return come with it). The breakpoint
+ * is in rem, so larger browser text also gets the compact menu.
+ */
+function MainNav({ pathname }: { pathname: string }) {
+  const menuId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const currentLabel = NAV_ITEMS.find((item) => isActive(item.href, pathname))?.label;
+  const closeMenu = () => menuRef.current?.hidePopover();
+
+  return (
+    <nav className="flex min-w-0 flex-1 items-center" aria-label="Navigasi utama">
+      <div className="hidden items-center min-[24rem]:flex">
+        {NAV_ITEMS.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={currentValue(item.href, pathname)}
+            className={`motion-fade flex min-h-11 min-w-11 items-center justify-center rounded-sm px-2 text-sm sm:px-3 ${
+              isActive(item.href, pathname)
+                ? "font-bold text-on-chrome underline decoration-gold decoration-2 underline-offset-8"
+                : "font-medium text-on-chrome/80 hover:bg-on-chrome/10 hover:text-on-chrome"
+            }`}
+          >
+            {item.label}
+          </Link>
+        ))}
+      </div>
+
+      <div
+        className="min-w-0 min-[24rem]:hidden"
+        onBlur={(event) => {
+          // Tabbing out closes the menu, so it never covers the focused element.
+          const next = event.relatedTarget;
+          if (next && !event.currentTarget.contains(next)) closeMenu();
+        }}
+      >
+        <button
+          type="button"
+          popoverTarget={menuId}
+          aria-label={currentLabel ? `Menu navigasi: ${currentLabel}` : "Menu navigasi"}
+          className="motion-fade flex h-11 max-w-full min-w-11 items-center gap-2 rounded-sm px-2 text-sm font-bold text-on-chrome hover:bg-on-chrome/10"
+        >
+          <MenuIcon />
+          <span className="truncate">{currentLabel ?? "Menu"}</span>
+        </button>
+        <div
+          ref={menuRef}
+          id={menuId}
+          popover="auto"
+          className="popover-in off-chrome fixed top-(--header-h) right-auto bottom-auto left-2 m-0 mt-1 w-52 origin-top-left rounded-sm border border-border bg-base p-1 text-text min-[24rem]:hidden"
+        >
+          {NAV_ITEMS.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={closeMenu}
+              aria-current={currentValue(item.href, pathname)}
+              className={`motion-fade flex min-h-11 items-center rounded-sm px-3 text-sm hover:bg-surface ${
+                isActive(item.href, pathname)
+                  ? "font-bold text-primary underline decoration-gold decoration-2 underline-offset-8"
+                  : "font-medium"
+              }`}
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      </div>
+    </nav>
   );
 }
 

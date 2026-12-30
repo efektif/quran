@@ -31,6 +31,11 @@ export const SettingsIcon = () => (
     <circle cx="8.5" cy="17" r="2.5" />
   </Icon>
 );
+export const MenuIcon = () => (
+  <Icon>
+    <path d="M4 6h16M4 12h16M4 18h16" />
+  </Icon>
+);
 export const SunIcon = () => (
   <Icon>
     <circle cx="12" cy="12" r="4" />

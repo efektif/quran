@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { expectHeaderControlsClear } from "./header";
+
 const spotlight = (page: Page) => page.getByRole("dialog", { name: "Pencarian ayat" });
 const input = (page: Page) => spotlight(page).getByRole("combobox");
 const options = (page: Page) => spotlight(page).getByRole("option");
@@ -171,13 +173,17 @@ test("recent reading and bookmarks show before typing", async ({ page }) => {
 });
 
 for (const [width, height] of [
+  [320, 640],
   [360, 740],
   [390, 844],
+  [768, 1024],
   [1280, 800],
+  [1440, 900],
 ] as const) {
   test(`fits a ${width}px viewport without moving the page`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await openHome(page);
+    await expectHeaderControlsClear(page);
     const trigger = page.getByRole("button", { name: "Cari ayat atau surah" });
     await expect(trigger.getByText("Ctrl K")).toBeVisible({ visible: width >= 640 });
     await page.evaluate(() => {

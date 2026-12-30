@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { expectHeaderControlsClear } from "./header";
+
 async function seed(page: Page, state: Record<string, unknown>) {
   await page.addInitScript((value) => {
     if (!localStorage.getItem("quran-store")) {
@@ -156,5 +158,7 @@ test("no page scrolls sideways on a 320px screen", async ({ page }) => {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const width = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(width, path).toBeLessThanOrEqual(320);
+    // Overlapping buttons do not widen the page, so check the header itself.
+    await expectHeaderControlsClear(page, path);
   }
 });
