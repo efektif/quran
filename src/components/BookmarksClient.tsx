@@ -6,8 +6,10 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { SURAH_INDEX } from "../data/surah-index";
 import { SURAH_NAMES_ID } from "../data/surah-names-id";
 import { matchesAyah } from "../lib/notes";
+import { reviewQueue, type ReviewEntry } from "../lib/reviewSchedule";
 import { useHasHydrated, useQuranStore } from "../lib/store";
 import type { NoteDraft } from "./AyahNoteEditor";
+import { DailyReview, formatDay, useReviewSchedule } from "./DailyReview";
 
 const loadEditor = () => import("./AyahNoteEditor");
 const AyahNoteEditor = lazy(async () => ({ default: (await loadEditor()).AyahNoteEditor }));
@@ -73,6 +75,7 @@ const surahNames = (surah: number): string[] => [
 export function BookmarksClient() {
   const hydrated = useHasHydrated();
   const entries = useEntries();
+  const review = useReviewSchedule();
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -104,6 +107,14 @@ export function BookmarksClient() {
     ),
   );
 
+  const bookmarked = new Set(entries.filter((e) => e.savedAt > 0).map((e) => e.key));
+  const queue = reviewQueue(review.schedule, bookmarked, review.day);
+  // What "schedule all" would add: the bookmarks under the chosen tag.
+  const unscheduled = entries
+    .filter((e) => e.savedAt > 0 && (activeTag === null || e.tags.includes(activeTag)))
+    .filter((e) => !(e.key in review.schedule))
+    .map((e) => e.key);
+
   const label = ({ surah, ayah }: Entry) => `${SURAH_INDEX[surah - 1].englishName} ${ayah}`;
 
   const toggleSaved = (surah: number, ayah: number) =>
@@ -129,6 +140,20 @@ export function BookmarksClient() {
     setToast({
       message: `Catatan ${label(entry)} dihapus.`,
       undo: () => setNote(entry.surah, entry.ayah, entry.note),
+    });
+  };
+
+  const toggleScheduled = (entry: Entry) => {
+    const scheduled = review.schedule[entry.key];
+    if (!scheduled) {
+      review.enroll([entry.key]);
+      setToast(null);
+      return;
+    }
+    review.unenroll(entry.key);
+    setToast({
+      message: `${label(entry)} dikeluarkan dari jadwal.`,
+      undo: () => review.restore(entry.key, scheduled),
     });
   };
 
@@ -184,6 +209,7 @@ export function BookmarksClient() {
         </div>
       ) : (
         <>
+          {bookmarked.size > 0 ? <DailyReview review={review} queue={queue} /> : null}
           <input
             type="search"
             value={query}
@@ -211,6 +237,19 @@ export function BookmarksClient() {
               ))}
             </div>
           ) : null}
+          {bookmarked.size > 0 ? (
+            <button
+              type="button"
+              // Stays focusable after use, so keyboard focus is not dropped.
+              aria-disabled={unscheduled.length === 0}
+              onClick={() => review.enroll(unscheduled)}
+              className="motion-fade mt-3 min-h-11 w-full rounded-sm border border-border bg-base px-3 text-sm font-semibold break-all text-primary tabular-nums hover:border-primary aria-disabled:text-muted aria-disabled:hover:border-border"
+            >
+              {unscheduled.length === 0
+                ? "Semua sudah dijadwalkan"
+                : `Jadwalkan ${activeTag === null ? "semua" : `tag “${activeTag}”`} (${unscheduled.length})`}
+            </button>
+          ) : null}
 
           {groups.length === 0 ? (
             <p role="status" className="mt-8 text-center text-sm text-muted">
@@ -236,6 +275,9 @@ export function BookmarksClient() {
                         onRemove={() => remove(entry)}
                         onSave={() => toggleSaved(entry.surah, entry.ayah)}
                         onRemoveNote={() => removeNote(entry)}
+                        scheduled={review.schedule[entry.key]}
+                        today={review.day}
+                        onSchedule={() => toggleScheduled(entry)}
                       />
                     ))}
                   </ul>
@@ -259,7 +301,7 @@ export function BookmarksClient() {
         </Suspense>
       ) : null}
 
-      <div role="status" className="fixed inset-x-0 bottom-0 z-30">
+      <div role="status" className="above-audio-bar fixed inset-x-0 bottom-0 z-30">
         {toast ? (
           <div className="border-t border-border bg-base">
             <div className="mx-auto flex min-h-14 w-full max-w-3xl items-center justify-between gap-3 px-4 py-1">
@@ -319,6 +361,9 @@ function EntryRow({
   onRemove,
   onSave,
   onRemoveNote,
+  scheduled,
+  today,
+  onSchedule,
 }: {
   entry: Entry;
   surahName: string;
@@ -326,6 +371,9 @@ function EntryRow({
   onRemove: () => void;
   onSave: () => void;
   onRemoveNote: () => void;
+  scheduled: ReviewEntry | undefined;
+  today: string;
+  onSchedule: () => void;
 }) {
   const where = `${surahName} ayat ${entry.ayah}`;
   return (
@@ -364,6 +412,24 @@ function EntryRow({
           {entry.savedAt === 0 ? "Bookmark" : "Hapus"}
         </button>
       </div>
+
+      {entry.savedAt > 0 ? (
+        <div className="flex min-h-11 items-center justify-between gap-2 pl-3">
+          <span className="min-w-0 text-xs text-muted tabular-nums">
+            {scheduled
+              ? `Murajaah: ${scheduled.due <= today ? "hari ini" : formatDay(scheduled.due)}`
+              : "Belum dijadwalkan"}
+          </span>
+          <button
+            type="button"
+            onClick={onSchedule}
+            aria-label={`${scheduled ? "Keluarkan dari jadwal" : "Jadwalkan"} ${where}`}
+            className="motion-fade min-h-11 w-28 shrink-0 rounded-sm text-xs font-semibold text-primary hover:bg-surface"
+          >
+            {scheduled ? "Keluarkan" : "Jadwalkan"}
+          </button>
+        </div>
+      ) : null}
 
       {entry.note || entry.tags.length > 0 ? (
         <div className="ml-2 border-l-2 border-gold/50 py-1 pl-3">

@@ -182,6 +182,17 @@ html[data-mac] .key-other {
   scroll-snap-stop: always;
 }
 
+/*
+ * The review card plays audio on a page with its own bottom toast: keep both
+ * the toast and the page's end clear of the player bar (64px + 3px rule).
+ */
+body:has(.review-audio) {
+  padding-bottom: 67px;
+}
+body:has(.review-audio) .above-audio-bar {
+  bottom: 67px;
+}
+
 dialog::backdrop {
   background: rgb(0 0 0 / 0.6);
 }

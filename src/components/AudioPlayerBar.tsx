@@ -13,12 +13,12 @@ import {
   type SleepTimer,
 } from "../lib/audioTimer";
 import { useQuranStore } from "../lib/store";
-import type { Surah } from "../lib/types";
+import type { SurahMeta } from "../lib/types";
 import { CloseIcon, NextIcon, PrevIcon, RepeatIcon } from "./icons";
 
 interface AudioPlayerBarProps {
   audio: AudioPlayer;
-  surah: Surah;
+  surah: SurahMeta;
   /** In-flow at the bottom of the Scroll reader instead of fixed to the viewport. */
   docked?: boolean;
 }

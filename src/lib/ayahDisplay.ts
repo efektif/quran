@@ -1,7 +1,10 @@
 import { TRANSLATION_SOURCES } from "../data/translation-sources";
 import type { Ayah } from "./types";
 
-export function resolveTranslation(ayah: Ayah, identifier: string): string {
+export function resolveTranslation(
+  ayah: Pick<Ayah, "translationId" | "translationEn" | "translations">,
+  identifier: string,
+): string {
   if (identifier === "id.indonesian") return ayah.translationId;
   if (identifier === "en.sahih") return ayah.translationEn;
   return ayah.translations?.[identifier] ?? "";

@@ -87,6 +87,11 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
 - The Sleep Timer (`src/lib/audioTimer.ts`) is session-only, uses an absolute
   deadline and outranks Murajaah and auto-advance. Playback speed lives in its
   own localStorage key, outside the synced store.
+- Murajaah Harian (`src/lib/reviewSchedule.ts`) keeps its schedule in its own
+  localStorage key, outside the store: ratings are never synced or sent, and
+  reviewing never writes reading position, Khatam or audio preferences (so the
+  card plays audio inline instead of linking into the reader). Entries without
+  a bookmark are ignored, not deleted.
 - Support/sedekah UI never appears on `/surah/*` or `/juz/*`, never opens by
   itself and never gates content.
 

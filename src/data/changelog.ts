@@ -6,6 +6,12 @@ export type ChangelogRelease = {
 /** User-facing releases, newest first. Sourced from git history and CHANGELOG.md. */
 export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
+    date: "2026-12-31",
+    items: [
+      "Murajaah Harian: jadwalkan ayat dari Bookmark (satu per satu atau per tag), coba ingat dulu, lalu nilai Ulangi, Lancar, atau Hafal. Ayat kembali setelah 1, 3, 7, 14, atau 30 hari. Jadwal dan penilaianmu hanya tersimpan di perangkat ini.",
+    ],
+  },
+  {
     date: "2026-12-30",
     items: [
       "Pemutar audio: kecepatan 0.75×, 1×, atau 1.25×, dan timer tidur 15, 30, 60 menit atau sampai akhir ayat.",
