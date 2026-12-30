@@ -2,18 +2,33 @@ import { describe, expect, it, vi } from "vitest";
 
 import { addDays } from "./khatamPlanner";
 import {
+  activeSchedule,
   enroll,
+  enrollRecords,
   intervalFor,
+  isReviewRecords,
+  mergeReviewRecord,
+  mergeReviewSchedules,
+  parseReviewRecords,
   parseSchedule,
   rate,
+  rateRecord,
   readAyahText,
   restore,
+  restoreRecord,
   reviewQueue,
+  serializeReviewRecords,
   serializeSchedule,
   today,
+  tombstonesOf,
   unenroll,
+  unenrollRecord,
+  type ReviewEntry,
   type ReviewRating,
+  type ReviewRecord,
+  type ReviewRecords,
   type ReviewSchedule,
+  type ReviewTombstone,
 } from "./reviewSchedule";
 
 const DAY = "2026-12-31";
@@ -173,5 +188,121 @@ describe("card text", () => {
     expect(readAyahText(surah, 3)).toBeNull();
     expect(readAyahText({ ayahs: [{ numberInSurah: 2, text: 5 }] }, 2)).toBeNull();
     expect(readAyahText("<html>", 2)).toBeNull();
+  });
+});
+
+describe("CRDT merge and tombstones", () => {
+  const entry = (overrides: Partial<ReviewEntry> = {}): ReviewEntry => ({
+    step: 0,
+    due: DAY,
+    reviewed: null,
+    updatedAt: 1_000,
+    ...overrides,
+  });
+  const tomb = (updatedAt: number): ReviewTombstone => ({ deleted: true, updatedAt });
+
+  it("unions disjoint schedules on merge", () => {
+    const a: ReviewRecords = { "1:1": entry({ updatedAt: 100 }) };
+    const b: ReviewRecords = {
+      "2:255": entry({ step: 2, due: "2027-01-07", reviewed: DAY, updatedAt: 200 }),
+    };
+    expect(mergeReviewSchedules(a, b)).toEqual({ ...a, ...b });
+    expect(mergeReviewSchedules(b, a)).toEqual({ ...a, ...b });
+  });
+
+  it("resolves active conflicts by latest reviewed -> latest updatedAt -> higher step", () => {
+    // 1. Latest reviewed beats higher updatedAt and higher step.
+    const olderReview = entry({
+      step: 4,
+      due: "2027-01-20",
+      reviewed: "2026-12-30",
+      updatedAt: 9_000,
+    });
+    const newerReview = entry({
+      step: 1,
+      due: "2027-01-03",
+      reviewed: "2026-12-31",
+      updatedAt: 1_000,
+    });
+    expect(mergeReviewRecord(olderReview, newerReview)).toEqual(newerReview);
+    expect(mergeReviewRecord(newerReview, olderReview)).toEqual(newerReview);
+
+    // 2. Same reviewed day -> latest updatedAt wins.
+    const earlierStamp = entry({ step: 3, due: "2027-01-14", reviewed: DAY, updatedAt: 1_000 });
+    const laterStamp = entry({ step: 1, due: "2027-01-03", reviewed: DAY, updatedAt: 2_000 });
+    expect(mergeReviewRecord(earlierStamp, laterStamp)).toEqual(laterStamp);
+    expect(mergeReviewRecord(laterStamp, earlierStamp)).toEqual(laterStamp);
+
+    // 3. Same reviewed & updatedAt -> higher step wins.
+    const lowerStep = entry({ step: 1, due: "2027-01-03", reviewed: DAY, updatedAt: 2_000 });
+    const higherStep = entry({ step: 3, due: "2027-01-14", reviewed: DAY, updatedAt: 2_000 });
+    expect(mergeReviewRecord(lowerStep, higherStep)).toEqual(higherStep);
+    expect(mergeReviewRecord(higherStep, lowerStep)).toEqual(higherStep);
+  });
+
+  it("is commutative and idempotent across active, legacy, and tombstone records", () => {
+    const samples: ReviewRecord[] = [
+      { step: 0, due: DAY, reviewed: null },
+      { step: 0, due: DAY, reviewed: null, updatedAt: 0 },
+      entry({ step: 1, due: "2027-01-03", reviewed: DAY, updatedAt: 1_000 }),
+      entry({ step: 2, due: "2027-01-07", reviewed: DAY, updatedAt: 1_000 }),
+      tomb(1_000),
+      tomb(2_000),
+    ];
+    for (const a of samples) {
+      expect(mergeReviewRecord(a, a)).toEqual(a);
+      for (const b of samples) {
+        expect(mergeReviewRecord(a, b)).toEqual(mergeReviewRecord(b, a));
+      }
+    }
+  });
+
+  it("creates tombstones on unenroll and resolves tombstone vs active by updatedAt", () => {
+    let records = enrollRecords({}, ["2:255"], DAY, 1_000);
+    const ratedRes = rateRecord(records, "2:255", "good", DAY, 2_000);
+    if (ratedRes._tag !== "Rated") throw new Error(ratedRes._tag);
+    records = ratedRes.records;
+
+    // Even with a lagging clock, unenrollRecord advances updatedAt past the entry.
+    const removed = unenrollRecord(records, "2:255", 1_500);
+    expect(removed["2:255"]).toEqual({ deleted: true, updatedAt: 2_001 });
+    expect(activeSchedule(removed)).toEqual({});
+    expect(tombstonesOf(removed)).toEqual({ "2:255": 2_001 });
+
+    // Newer tombstone beats older active entry.
+    expect(mergeReviewSchedules(records, removed)).toEqual(removed);
+    expect(mergeReviewSchedules(removed, records)).toEqual(removed);
+
+    // Equal timestamp keeps active entry (commutative).
+    expect(mergeReviewRecord(entry({ updatedAt: 2_000 }), tomb(2_000))).toEqual(
+      entry({ updatedAt: 2_000 }),
+    );
+    expect(mergeReviewRecord(tomb(2_000), entry({ updatedAt: 2_000 }))).toEqual(
+      entry({ updatedAt: 2_000 }),
+    );
+
+    // Restore beats the tombstone with a strictly newer timestamp.
+    const prevEntry = activeSchedule(records)["2:255"];
+    const restored = restoreRecord(removed, "2:255", prevEntry, 1_000);
+    expect(activeSchedule(restored)["2:255"]).toEqual({ ...prevEntry, updatedAt: 2_002 });
+    expect(mergeReviewSchedules(removed, restored)).toEqual(restored);
+  });
+
+  it("round-trips records with tombstones and validates SyncShadow review payloads", () => {
+    let records = enrollRecords({}, ["1:1", "2:255"], DAY, 1_000);
+    records = unenrollRecord(records, "2:255", 2_000);
+    const raw = serializeReviewRecords(records);
+    expect(parseReviewRecords(raw)).toEqual({
+      records,
+      schedule: activeSchedule(records),
+      tombstones: { "2:255": 2_000 },
+      issue: null,
+    });
+
+    expect(isReviewRecords(records)).toBe(true);
+    expect(isReviewRecords({ "999:1": entry() })).toBe(false);
+    expect(isReviewRecords({ "1:1": { deleted: true, updatedAt: -1 } })).toBe(false);
+    expect(isReviewRecords({ "1:1": { step: 9, due: DAY, reviewed: null } })).toBe(false);
+    expect(isReviewRecords("bad")).toBe(false);
   });
 });

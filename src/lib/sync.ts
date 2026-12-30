@@ -19,6 +19,15 @@ import { ayahNumberOrNull, coversRange, type Khatams } from "./khatam";
 import { isKhatamPlan, mergePlans } from "./khatamPlanner";
 import { normalizeTag, readNote, type AyahTags, type Notes } from "./notes";
 import { isAyahKey, sanitizePersistedState } from "./persistedState";
+import {
+  createMemoryReviewStore,
+  isReviewTombstone,
+  mergeReviewSchedules,
+  readReviewRecord,
+  type ReviewRecord,
+  type ReviewRecords,
+  type ReviewScheduleStore,
+} from "./reviewSchedule";
 import type { Bookmark, LastViewed, QuranState } from "./store";
 import {
   EMPTY_SHADOW,
@@ -32,6 +41,8 @@ const APP: SyncAppId = "quran";
 const PLAN_RECORD = "khatam-plan";
 const NOTES_RECORD = "ayah-notes";
 const TAGS_RECORD = "ayah-tags";
+export const REVIEW_RECORD = "review-schedule";
+const REVIEW_BATCH_SIZE = 50;
 
 /**
  * Store fields that follow the reader to every device. Left out on purpose:
@@ -58,6 +69,8 @@ export interface QuranSyncOptions {
   settings: SyncSettingsStore;
   transport: SyncTransport;
   storage: SyncStorage;
+  /** Separate store for Murajaah Harian; defaults to an empty in-memory store. */
+  reviewStore?: ReviewScheduleStore;
   now?: () => number;
   /** A remote change could not be written to the store. */
   onError?: (error: unknown) => void;
@@ -70,15 +83,21 @@ export interface QuranSyncOptions {
 export class QuranSync {
   readonly engine: SyncEngine;
   readonly #store: QuranStore;
+  readonly #reviewStore: ReviewScheduleStore;
   readonly #settings: SyncSettingsStore;
   readonly #unsubscribe: () => void;
   #flushing: Promise<void> | null = null;
   #remoteChanged = false;
   #closed = false;
 
-  private constructor(engine: SyncEngine, { store, settings, onError }: QuranSyncOptions) {
+  private constructor(
+    engine: SyncEngine,
+    { store, settings, onError }: QuranSyncOptions,
+    reviewStore: ReviewScheduleStore,
+  ) {
     this.engine = engine;
     this.#store = store;
+    this.#reviewStore = reviewStore;
     this.#settings = settings;
     this.#unsubscribe = engine.subscribe((event) => {
       if (event.type !== "records" || event.origin !== "remote") return;
@@ -89,9 +108,11 @@ export class QuranSync {
 
   static async open(options: QuranSyncOptions): Promise<QuranSync> {
     const { transport, storage, now } = options;
+    const reviewStore = options.reviewStore ?? createMemoryReviewStore();
     const engine = await SyncEngine.open({ transport, storage, now });
     // The engine may already hold remote changes the store never got.
-    const sync = new QuranSync(engine, options);
+    const sync = new QuranSync(engine, options, reviewStore);
+    sync.#guardEmptyReviewStorage();
     sync.#remoteChanged = true;
     return sync;
   }
@@ -195,7 +216,7 @@ export class QuranSync {
       while (!this.#closed && this.engine.getState().status === "ready") {
         this.#mergeNewCategories();
         const { shadow } = this.#settings.get();
-        const local = readStore(this.#store.getState());
+        const local = this.#local();
         const active = this.#agreedCategories();
         const changes = active.flatMap((category) => changesSince(category, shadow, local));
         if (changes.length > 0) {
@@ -209,13 +230,17 @@ export class QuranSync {
         if (!this.#remoteChanged) return;
         this.#remoteChanged = false;
         const remote = this.#remote(local);
-        // The plan is merged, not replaced: a late write from another device
-        // must not lower it, and whatever the vault lacks is sent next round.
+        // The plan and review schedule are merged, not replaced: a late write
+        // from another device must not lower them, and whatever the vault lacks
+        // is sent next round.
         const vaultPlan = remote.progress.plan;
         const plan = mergePlans(local.progress.plan ?? null, vaultPlan ?? null);
         this.#store.setState(
           toStore({ ...remote, progress: { ...remote.progress, plan } }, active),
         );
+        if (active.includes("review")) {
+          this.#reviewStore.write(mergeReviewSchedules(local.review, remote.review));
+        }
         // What was applied, not what the store holds now: a subscriber may have
         // changed it already, and that still has to be sent.
         this.#agree(active, remote);
@@ -236,7 +261,7 @@ export class QuranSync {
     const added = SYNC_CATEGORIES.filter((item) => categories[item] && shadow[item] === null);
     if (added.length === 0) return;
 
-    const local = readStore(this.#store.getState());
+    const local = this.#local();
     const known = this.#known();
     const remote = this.#remote(local);
     const localIsNewer =
@@ -250,10 +275,24 @@ export class QuranSync {
       },
       settings: remote.settings,
       notes: mergeNotes(local.notes, remote.notes),
+      review: mergeReviewSchedules(local.review, remote.review),
     };
     this.#store.setState(toStore(merged, added));
+    if (added.includes("review")) this.#reviewStore.write(merged.review);
     // Agreeing on what the vault had makes the rest a local change to send.
     this.#agree(added, known);
+  }
+
+  #local(): Categories {
+    return readStore(this.#store.getState(), this.#reviewStore.read());
+  }
+
+  /** Fresh or wiped review storage must merge from the vault instead of assuming agreement. */
+  #guardEmptyReviewStorage(): void {
+    const { shadow } = this.#settings.get();
+    if (shadow.review !== null && Object.keys(this.#reviewStore.read()).length === 0) {
+      this.#settings.update({ shadow: { ...shadow, review: null } });
+    }
   }
 
   #agreedCategories(): SyncCategory[] {
@@ -282,6 +321,7 @@ export class QuranSync {
     const valid = sanitizePersistedState(settings);
     const notes = this.engine.getRecord(APP, "lww", NOTES_RECORD) ?? {};
     const pairs = this.engine.getRecord(APP, "or-set", TAGS_RECORD) ?? [];
+    const review = this.engine.getRecord(APP, "lww", REVIEW_RECORD) ?? {};
     return {
       bookmarks: Object.fromEntries(
         keys.filter(isAyahKey).map((key) => {
@@ -312,6 +352,12 @@ export class QuranSync {
         ),
         tags: pairs.filter(isTagPair).sort(),
       },
+      review: Object.fromEntries(
+        Object.entries(review).flatMap(([key, value]): [string, ReviewRecord][] => {
+          const record = isAyahKey(key) ? readReviewRecord(value) : null;
+          return record === null ? [] : [[key, record]];
+        }),
+      ),
     };
   }
 
@@ -322,7 +368,7 @@ export class QuranSync {
 
   /** The vault's view of this device: local values fill what it does not know. */
   #remote(local: Categories): Categories {
-    const { bookmarks, progress, settings, notes } = this.#known();
+    const { bookmarks, progress, settings, notes, review } = this.#known();
     return {
       bookmarks: Object.fromEntries(
         Object.entries(bookmarks).map(([key, date]) => [key, date || (local.bookmarks[key] ?? 0)]),
@@ -334,6 +380,7 @@ export class QuranSync {
       },
       settings: { ...local.settings, ...settings },
       notes,
+      review,
     };
   }
 }
@@ -353,7 +400,7 @@ const isTagPair = (value: unknown): value is string => {
   return isAyahKey(key) && tag !== "" && normalizeTag(tag) === tag;
 };
 
-function readStore(state: QuranState): Categories {
+function readStore(state: QuranState, review: ReviewRecords): Categories {
   const { lastViewed } = state;
   const position = lastViewed && {
     surah: lastViewed.surahNumber,
@@ -380,6 +427,7 @@ function readStore(state: QuranState): Categories {
         .flatMap(([key, tags]) => tags.map((tag) => tagPair(key, tag)))
         .sort(),
     },
+    review,
   };
 }
 
@@ -446,7 +494,52 @@ function changesSince(category: SyncCategory, shadow: SyncShadow, local: Categor
     }
     case "notes":
       return noteChanges(shadow.notes ?? { notes: {}, tags: [] }, local.notes);
+    case "review":
+      return reviewChanges(shadow.review ?? {}, local.review);
   }
+}
+
+function reviewRecordToJson(record: ReviewRecord): JsonValue {
+  if (isReviewTombstone(record)) {
+    return { deleted: true, updatedAt: record.updatedAt };
+  }
+  return record.updatedAt === undefined
+    ? { step: record.step, due: record.due, reviewed: record.reviewed }
+    : {
+        step: record.step,
+        due: record.due,
+        reviewed: record.reviewed,
+        updatedAt: record.updatedAt,
+      };
+}
+
+/**
+ * Only changed active entries and explicit tombstones are sent; missing local
+ * keys never emit deletions so cleared storage cannot wipe the vault.
+ */
+function reviewChanges(before: ReviewRecords, after: ReviewRecords): SyncChange[] {
+  const changed = Object.entries(after).flatMap(([key, record]): [string, JsonValue][] => {
+    if (!isAyahKey(key)) return [];
+    const nextJson = reviewRecordToJson(record);
+    const previous = Object.hasOwn(before, key) ? before[key] : undefined;
+    if (
+      previous !== undefined &&
+      canonicalJson(reviewRecordToJson(previous)) === canonicalJson(nextJson)
+    ) {
+      return [];
+    }
+    return [[key, nextJson]];
+  });
+  const changes: SyncChange[] = [];
+  for (let index = 0; index < changed.length; index += REVIEW_BATCH_SIZE) {
+    changes.push({
+      type: "lww",
+      appId: APP,
+      recordId: REVIEW_RECORD,
+      set: Object.fromEntries(changed.slice(index, index + REVIEW_BATCH_SIZE)),
+    });
+  }
+  return changes;
 }
 
 function bookmarkChanges(

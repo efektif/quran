@@ -88,10 +88,11 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
   deadline and outranks Murajaah and auto-advance. Playback speed lives in its
   own localStorage key, outside the synced store.
 - Murajaah Harian (`src/lib/reviewSchedule.ts`) keeps its schedule in its own
-  localStorage key, outside the store: ratings are never synced or sent, and
-  reviewing never writes reading position, Khatam or audio preferences (so the
-  card plays audio inline instead of linking into the reader). Entries without
-  a bookmark are ignored, not deleted.
+  localStorage key, outside the store: syncing is opt-in (off by default) via
+  the `review` category and `review-schedule` LWW record with per-ayah CRDT
+  merge and tombstones, and reviewing never writes reading position, Khatam or
+  audio preferences (so the card plays audio inline instead of linking into the
+  reader). Entries without a bookmark are ignored, not deleted.
 - The home Murajaah card (`ReviewWidget`) reads the schedule through
   `src/lib/useReviewSchedule.ts`, never through `DailyReview`, which carries
   the audio player. Its space is reserved by `data-review` from the head

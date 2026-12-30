@@ -172,3 +172,80 @@ test("notes stay home until switched on, then follow to a paired device", async 
   await expect(phone.getByText("Dibaca setiap rakaat")).toBeVisible();
   await expect(phone.getByRole("button", { name: "hafalan (1)" })).toBeVisible();
 });
+
+test("review schedule stays local until opted in, syncs CRDT updates and tombstones, and fits 320px/1280px", async ({
+  browser,
+}) => {
+  const relay = new InMemoryRelay();
+  const laptop = await openDevice(browser, relay);
+  await createVault(laptop);
+  const toggle = (page: Page) => page.getByRole("checkbox", { name: /^Jadwal Murajaah/ });
+  const reviewPanel = (page: Page) => page.getByRole("region", { name: "Murajaah Harian" });
+  await expect(toggle(laptop)).not.toBeChecked();
+
+  // Enroll an ayah on laptop while review sync is still off.
+  await laptop.goto("/surah/1/");
+  await laptop.getByRole("button", { name: "Bookmark ayat ini" }).first().click();
+  await laptop.goto("/bookmarks/");
+  await expect(reviewPanel(laptop)).not.toContainText("Sinkron jadwal:");
+  await laptop.getByRole("button", { name: "Jadwalkan Al-Faatiha ayat 1", exact: true }).click();
+  await expect(reviewPanel(laptop)).toContainText("1 hari ini · 1 dijadwalkan");
+
+  // Pair phone: bookmark arrives, review schedule stays local on laptop.
+  await laptop.goto("/sync/");
+  await laptop.getByRole("button", { name: "Buat kode" }).click();
+  const code = await laptop.getByLabel("Kode penghubung").inputValue();
+  const phone = await openDevice(browser, relay);
+  await phone.goto(`/sync/#${code}`);
+  await phone.getByLabel("Nama perangkat ini").fill("Ponsel");
+  await phone.getByRole("button", { name: "Hubungkan", exact: true }).click();
+  await laptop.getByRole("button", { name: "Setujui" }).click();
+  await expect(phone.getByText("Tersinkron", { exact: true })).toBeVisible();
+
+  await phone.goto("/bookmarks/");
+  await expect(reviewPanel(phone)).toContainText("0 hari ini · 0 dijadwalkan");
+  await expect(reviewPanel(phone)).not.toContainText("Sinkron jadwal:");
+
+  // Opt in on both devices: schedule syncs and calm status note appears.
+  await toggle(laptop).check();
+  await laptop.getByRole("button", { name: "Sinkronkan sekarang" }).click();
+  await expect(laptop.getByText("Tersinkron", { exact: true })).toBeVisible();
+
+  await phone.goto("/sync/");
+  await expect(toggle(phone)).not.toBeChecked();
+  await toggle(phone).check();
+  await phone.getByRole("button", { name: "Sinkronkan sekarang" }).click();
+  await expect(phone.getByText("Tersinkron", { exact: true })).toBeVisible();
+
+  await phone.goto("/bookmarks/");
+  await expect(reviewPanel(phone)).toContainText("1 hari ini · 1 dijadwalkan");
+  await expect(reviewPanel(phone)).toContainText("Sinkron jadwal:");
+
+  // Unscheduling on phone propagates tombstone removal to laptop.
+  await phone.getByRole("button", { name: "Keluarkan dari jadwal Al-Faatiha ayat 1" }).click();
+  await expect(reviewPanel(phone)).toContainText("0 hari ini · 0 dijadwalkan");
+  await phone.goto("/sync/");
+  await phone.getByRole("button", { name: "Sinkronkan sekarang" }).click();
+  await expect(phone.getByText("Tersinkron", { exact: true })).toBeVisible();
+
+  await laptop.getByRole("button", { name: "Sinkronkan sekarang" }).click();
+  await expect(laptop.getByText("Tersinkron", { exact: true })).toBeVisible();
+  await laptop.goto("/bookmarks/");
+  await expect(reviewPanel(laptop)).toContainText("0 hari ini · 0 dijadwalkan");
+  await expect(reviewPanel(laptop)).toContainText("Sinkron jadwal:");
+
+  // Zero horizontal overflow at 320px and 1280px on /bookmarks/ and /sync/.
+  for (const width of [320, 1280]) {
+    await laptop.setViewportSize({ width, height: 700 });
+    await laptop.goto("/bookmarks/");
+    await expect(reviewPanel(laptop)).toContainText("Sinkron jadwal:");
+    expect(await laptop.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await laptop.goto("/sync/");
+    await expect(toggle(laptop)).toBeChecked();
+    expect(await laptop.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
+});

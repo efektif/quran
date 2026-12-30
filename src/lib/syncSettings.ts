@@ -15,8 +15,9 @@ import { create } from "zustand";
 
 import { isKhatams, type Khatams } from "./khatam";
 import { isKhatamPlan, type KhatamPlan } from "./khatamPlanner";
-import { safeLocalStorage } from "./persistedState";
 import type { AyahNote, Notes } from "./notes";
+import { safeLocalStorage } from "./persistedState";
+import { isReviewRecords, type ReviewRecords } from "./reviewSchedule";
 import type { LastViewed } from "./store";
 
 /*
@@ -24,7 +25,7 @@ import type { LastViewed } from "./store";
  * page. The engine and its crypto live behind syncClient.ts.
  */
 
-export const SYNC_CATEGORIES = ["bookmarks", "progress", "settings", "notes"] as const;
+export const SYNC_CATEGORIES = ["bookmarks", "progress", "settings", "notes", "review"] as const;
 export type SyncCategory = (typeof SYNC_CATEGORIES)[number];
 
 /**
@@ -44,6 +45,8 @@ export interface SyncShadow {
   settings: Record<string, JsonValue> | null;
   /** `tags` are "surah:ayah tag" pairs. */
   notes: { notes: Notes; tags: string[] } | null;
+  /** "surah:ayah" → active review entry or tombstone. */
+  review: ReviewRecords | null;
 }
 
 export interface SyncSettings {
@@ -62,14 +65,15 @@ export const EMPTY_SHADOW: SyncShadow = {
   progress: null,
   settings: null,
   notes: null,
+  review: null,
 };
 
 const DEFAULTS: SyncSettings = {
   enabled: false,
   relayUrl: null,
   storage: null,
-  // Notes are personal: they leave the device only when the reader says so.
-  categories: { bookmarks: true, progress: true, settings: true, notes: false },
+  // Notes and review schedule are personal: they leave the device only when the reader says so.
+  categories: { bookmarks: true, progress: true, settings: true, notes: false, review: false },
   shadow: EMPTY_SHADOW,
 };
 
@@ -95,6 +99,7 @@ const VALIDATORS: { [K in keyof SyncSettings]: (value: unknown) => value is Sync
     progress: isFlag,
     settings: isFlag,
     notes: isFlag,
+    review: isFlag,
   }),
   shadow: shape<SyncShadow>({
     bookmarks: nullable(recordOf(isCount)),
@@ -113,6 +118,7 @@ const VALIDATORS: { [K in keyof SyncSettings]: (value: unknown) => value is Sync
         tags: arrayOf(isString),
       }),
     ),
+    review: nullable(isReviewRecords),
   }),
 };
 
@@ -142,23 +148,36 @@ export interface SyncSettingsStore {
   update(patch: Partial<SyncSettings>): void;
   /** Picks up what another tab wrote. */
   reload(): void;
+  subscribe(listener: () => void): () => void;
 }
 
-const SETTINGS_KEY = "quran-sync";
+export const SETTINGS_KEY = "quran-sync";
 
 export function createSyncSettings(
   storage: Pick<Storage, "getItem" | "setItem"> = safeLocalStorage,
 ): SyncSettingsStore {
   let current: SyncSettings | null = null;
+  const listeners = new Set<() => void>();
+  const notify = () => {
+    listeners.forEach((listener) => listener());
+  };
   const get = () => (current ??= readSettings(storage.getItem(SETTINGS_KEY)));
   return {
     get,
     update(patch) {
       current = { ...get(), ...patch };
       storage.setItem(SETTINGS_KEY, JSON.stringify(current));
+      notify();
     },
     reload() {
       current = null;
+      notify();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
 }
@@ -201,4 +220,14 @@ export function syncLabel({ phase, state, online }: SyncStatusStore): string | n
   if (state.lastError !== null) return "Gagal sinkron";
   if (state.pendingChanges > 0 || state.lastSyncedAt === null) return "Menunggu sinkron";
   return "Tersinkron";
+}
+
+/** Calm one-line status for opt-in review schedule sync once enabled. */
+export function reviewSyncStatus(store: SyncStatusStore): string {
+  const label = syncLabel(store);
+  if (label !== null) return label;
+  if (store.phase === "no-relay") return "Server belum diatur";
+  if (store.phase === "unsupported") return "Tidak didukung";
+  if (store.phase === "failed") return "Gagal sinkron";
+  return "Menghubungkan…";
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 
 import { SURAH_INDEX } from "../data/surah-index";
 import { useAudioPlayer } from "../lib/audio";
@@ -14,8 +14,29 @@ import {
   type ReviewRating,
 } from "../lib/reviewSchedule";
 import { useQuranStore } from "../lib/store";
+import { reviewSyncStatus, SETTINGS_KEY, syncSettings, useSyncStore } from "../lib/syncSettings";
 import { formatDay, type ReviewState } from "../lib/useReviewSchedule";
 import { AudioPlayerBar } from "./AudioPlayerBar";
+
+function subscribeReviewSync(listener: () => void) {
+  const unsubscribe = syncSettings.subscribe(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === SETTINGS_KEY) {
+      syncSettings.reload();
+      listener();
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    unsubscribe();
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function readReviewSyncEnabled(): boolean {
+  const settings = syncSettings.get();
+  return settings.enabled && settings.categories.review;
+}
 
 // --- The panel --------------------------------------------------------------
 
@@ -26,6 +47,12 @@ interface DailyReviewProps {
 
 export function DailyReview({ review, queue }: DailyReviewProps) {
   const [status, setStatus] = useState("");
+  const reviewSyncEnabled = useSyncExternalStore(
+    subscribeReviewSync,
+    readReviewSyncEnabled,
+    () => false,
+  );
+  const reviewSyncLabel = useSyncStore(reviewSyncStatus);
   // Set by a rating, so focus follows the reader to the next card.
   const followRef = useRef(false);
   const current = queue.due[0];
@@ -59,6 +86,12 @@ export function DailyReview({ review, queue }: DailyReviewProps) {
           {queue.due.length} hari ini · {queue.scheduled} dijadwalkan
         </p>
       </div>
+
+      {reviewSyncEnabled ? (
+        <p className="mt-1 min-h-5 truncate text-xs leading-5 text-muted">
+          Sinkron jadwal: {reviewSyncLabel}
+        </p>
+      ) : null}
 
       {review.issue ? (
         <p role="alert" className="mt-2 text-xs leading-5 text-danger">

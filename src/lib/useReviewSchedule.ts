@@ -1,24 +1,27 @@
 "use client";
 
 /*
- * The Murajaah schedule of this browser as React state. Kept apart from the
+ * The Murajaah schedule of this browser as React state, plus a thin store
+ * adapter (`reviewScheduleStore`) for DI into QuranSync. Kept apart from the
  * review card so the home page can count due ayat without the audio player.
  */
 
 import { useMemo, useSyncExternalStore } from "react";
 
 import {
-  enroll,
-  parseSchedule,
-  rate,
-  restore,
+  enrollRecords,
+  parseReviewRecords,
+  rateRecord,
+  restoreRecord,
   REVIEW_STORAGE_KEY,
-  serializeSchedule,
+  serializeReviewRecords,
   today,
-  unenroll,
+  unenrollRecord,
   type ReviewEntry,
   type ReviewRating,
+  type ReviewRecords,
   type ReviewSchedule,
+  type ReviewScheduleStore,
   type ScheduleIssue,
 } from "./reviewSchedule";
 
@@ -35,12 +38,8 @@ function readRaw(): string | null {
   }
 }
 
-/** Always starts from what is stored now, so another tab's ratings are kept. */
-function update(change: (schedule: ReviewSchedule) => ReviewSchedule) {
-  const { schedule } = parseSchedule(readRaw());
-  const next = change(schedule);
-  if (next === schedule) return;
-  const raw = serializeSchedule(next);
+function writeRaw(raw: string) {
+  if (raw === readRaw()) return;
   try {
     localStorage.setItem(REVIEW_STORAGE_KEY, raw);
     unsaved = null;
@@ -49,6 +48,38 @@ function update(change: (schedule: ReviewSchedule) => ReviewSchedule) {
   }
   listeners.forEach((listener) => listener());
 }
+
+/** Always starts from what is stored now, so another tab's ratings are kept. */
+function updateRecords(change: (records: ReviewRecords) => ReviewRecords) {
+  const { records } = parseReviewRecords(readRaw());
+  const next = change(records);
+  if (next === records) return;
+  writeRaw(serializeReviewRecords(next));
+}
+
+/**
+ * Clean store adapter for DI into `QuranSync` without pulling UI or audio
+ * player modules into Home or sync chunks.
+ */
+export const reviewScheduleStore: ReviewScheduleStore = {
+  read: () => parseReviewRecords(readRaw()).records,
+  write(records) {
+    // Keep a fresh empty device empty rather than creating an empty key.
+    if (Object.keys(records).length === 0 && readRaw() === null) return;
+    writeRaw(serializeReviewRecords(records));
+  },
+  subscribe(listener) {
+    listeners.add(listener);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === REVIEW_STORAGE_KEY) listener();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      listeners.delete(listener);
+      window.removeEventListener("storage", onStorage);
+    };
+  },
+};
 
 /** The reader came back: a hidden or cached page may have missed events and timers. */
 function subscribeReturn(listener: () => void) {
@@ -62,13 +93,11 @@ function subscribeReturn(listener: () => void) {
 }
 
 function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener("storage", listener);
-  const unsubscribe = subscribeReturn(listener);
+  const unsubscribeStore = reviewScheduleStore.subscribe(listener);
+  const unsubscribeReturn = subscribeReturn(listener);
   return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", listener);
-    unsubscribe();
+    unsubscribeStore();
+    unsubscribeReturn();
   };
 }
 
@@ -108,16 +137,17 @@ export interface ReviewState {
 }
 
 const actions: Pick<ReviewState, "enroll" | "unenroll" | "restore" | "rate"> = {
-  enroll: (keys) => update((schedule) => enroll(schedule, keys, today())),
-  unenroll: (key) => update((schedule) => unenroll(schedule, key)),
-  restore: (key, entry) => update((schedule) => restore(schedule, key, entry)),
+  enroll: (keys) => updateRecords((records) => enrollRecords(records, keys, today(), Date.now())),
+  unenroll: (key) => updateRecords((records) => unenrollRecord(records, key, Date.now())),
+  restore: (key, entry) =>
+    updateRecords((records) => restoreRecord(records, key, entry, Date.now())),
   rate: (key, rating) => {
     let days: number | null = null;
-    update((schedule) => {
-      const result = rate(schedule, key, rating, today());
-      if (result._tag !== "Rated") return schedule;
+    updateRecords((records) => {
+      const result = rateRecord(records, key, rating, today(), Date.now());
+      if (result._tag !== "Rated") return records;
       days = result.intervalDays;
-      return result.schedule;
+      return result.records;
     });
     return days;
   },
@@ -130,8 +160,14 @@ export function useReviewSchedule(): ReviewState {
     () => today(),
     () => "",
   );
-  const parsed = useMemo(() => parseSchedule(raw), [raw]);
-  return { ...parsed, ...actions, day, unsaved: unsaved !== null };
+  const parsed = useMemo(() => parseReviewRecords(raw), [raw]);
+  return {
+    schedule: parsed.schedule,
+    issue: parsed.issue,
+    ...actions,
+    day,
+    unsaved: unsaved !== null,
+  };
 }
 
 const DAY_FORMAT = new Intl.DateTimeFormat("id-ID", {

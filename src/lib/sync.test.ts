@@ -16,9 +16,21 @@ import {
 } from "../../vendor/@efektif/sync";
 import { currentKhatamView } from "./khatam";
 import { createPlan, recordUpTo } from "./khatamPlanner";
-import { createQuranState, type QuranState } from "./store";
-import { QuranSync } from "./sync";
-import { createSyncSettings } from "./syncSettings";
+import {
+  activeSchedule,
+  createMemoryReviewStore,
+  enrollRecords,
+  rateRecord,
+  restoreRecord,
+  REVIEW_STORAGE_KEY,
+  serializeReviewRecords,
+  unenrollRecord,
+  type ReviewRecords,
+} from "./reviewSchedule";
+import { createQuranState, STORE_STORAGE_KEY, type QuranState } from "./store";
+import { QuranSync, REVIEW_RECORD } from "./sync";
+import { guardBootShadow } from "./syncClient";
+import { createSyncSettings, EMPTY_SHADOW } from "./syncSettings";
 
 const PASSPHRASE = "bismillah pagi hari";
 const FAST = { pollIntervalMs: 1, timeoutMs: 2_000 };
@@ -57,21 +69,24 @@ function world() {
   const device = async (
     initial: Partial<QuranState> = {},
     storage: SyncStorage = new MemorySyncStorage(),
+    initialReview: ReviewRecords = {},
   ) => {
     const store = createStore(createQuranState);
     store.setState(initial);
+    const reviewStore = createMemoryReviewStore(initialReview);
     const settingsStorage = memoryStorage();
     const { cable, transport } = cabled(new InMemoryRelayTransport(relay));
     const open = () =>
       QuranSync.open({
         store,
+        reviewStore,
         settings: createSyncSettings(settingsStorage),
         transport,
         storage,
         // Looked up per call, so faked time reaches the engine's clock too.
         now: () => Date.now(),
       });
-    return { store, cable, transport, open, sync: await open() };
+    return { store, reviewStore, settingsStorage, cable, transport, open, sync: await open() };
   };
   return { relay, device };
 }
@@ -711,7 +726,7 @@ describe("notes and tags", () => {
 });
 
 describe("settings saved before notes existed", () => {
-  it("keeps the reader's choices and agreements, with notes off", () => {
+  it("keeps the reader's choices and agreements, with notes and review off", () => {
     const storage = memoryStorage();
     const shadow = { bookmarks: { "1:1": 1 }, progress: null, settings: null };
     storage.setItem(
@@ -724,8 +739,197 @@ describe("settings saved before notes existed", () => {
     );
     expect(createSyncSettings(storage).get()).toMatchObject({
       enabled: true,
-      categories: { bookmarks: false, progress: true, settings: false, notes: false },
-      shadow: { ...shadow, notes: null },
+      categories: {
+        bookmarks: false,
+        progress: true,
+        settings: false,
+        notes: false,
+        review: false,
+      },
+      shadow: { ...shadow, notes: null, review: null },
     });
+  });
+
+  it("migrates settings saved before review existed without resetting notes", () => {
+    const storage = memoryStorage();
+    const shadow = {
+      bookmarks: { "1:1": 1 },
+      progress: null,
+      settings: null,
+      notes: { notes: { "1:1": { text: "ok", updatedAt: 1 } }, tags: ["1:1 doa"] },
+    };
+    storage.setItem(
+      "quran-sync",
+      JSON.stringify({
+        enabled: true,
+        categories: { bookmarks: true, progress: true, settings: false, notes: true },
+        shadow,
+      }),
+    );
+    expect(createSyncSettings(storage).get()).toMatchObject({
+      enabled: true,
+      categories: { bookmarks: true, progress: true, settings: false, notes: true, review: false },
+      shadow: { ...shadow, review: null },
+    });
+
+    // Malformed review shadow falls back cleanly.
+    storage.setItem(
+      "quran-sync",
+      JSON.stringify({ enabled: true, shadow: { ...shadow, review: { "999:9": "bad" } } }),
+    );
+    expect(createSyncSettings(storage).get().shadow).toEqual(EMPTY_SHADOW);
+  });
+});
+
+describe("review schedule", () => {
+  const active = (device: Device) => activeSchedule(device.reviewStore.read());
+
+  async function withReview(
+    first: ReviewRecords = {},
+    second: ReviewRecords = {},
+    firstState: Partial<QuranState> = {},
+    secondState: Partial<QuranState> = {},
+  ) {
+    const { relay, device } = world();
+    const a = await device(firstState, new MemorySyncStorage(), first);
+    await a.sync.create("Laptop");
+    await a.sync.sync();
+    const b = await device(secondState, new MemorySyncStorage(), second);
+    await pair(a, b);
+    await converge(a, b);
+    await a.sync.setCategory("review", true);
+    await converge(a, b);
+    await b.sync.setCategory("review", true);
+    await converge(a, b);
+    return { relay, device, a, b };
+  }
+
+  it("stays local until opted in (default false)", async () => {
+    const { a, b } = await twoDevices();
+    a.reviewStore.write(enrollRecords({}, ["2:255"], TODAY, 1_000));
+    await converge(a, b);
+    expect(active(b)).toEqual({});
+    expect(a.sync.engine.getRecord("quran", "lww", REVIEW_RECORD)).toBeNull();
+  });
+
+  it("joins schedules on opt-in and resolves conflicts deterministically", async () => {
+    const aInitial = (() => {
+      const enrolled = enrollRecords({}, ["1:1", "2:255"], TODAY, 1_000);
+      const rated = rateRecord(enrolled, "2:255", "good", TODAY, 2_000);
+      if (rated._tag !== "Rated") throw new Error(rated._tag);
+      return rated.records;
+    })();
+    const bInitial = (() => {
+      const enrolled = enrollRecords({}, ["2:255", "3:1"], TODAY, 1_000);
+      const rated = rateRecord(enrolled, "2:255", "easy", "2026-12-30", 1_500);
+      if (rated._tag !== "Rated") throw new Error(rated._tag);
+      return rated.records;
+    })();
+
+    const { a, b } = await withReview(aInitial, bInitial);
+    for (const device of [a, b]) {
+      expect(Object.keys(active(device)).sort()).toEqual(["1:1", "2:255", "3:1"]);
+      // Latest reviewed day ("2026-12-30") wins over earlier reviewed ("2026-12-29") even with lower updatedAt.
+      expect(active(device)["2:255"]).toMatchObject({ step: 2, reviewed: "2026-12-30" });
+    }
+  });
+
+  it("converges to CRDT winner even when the older rating writes last", async () => {
+    const { a, b } = await withReview(enrollRecords({}, ["2:255"], TODAY, 1_000));
+    a.cable.plugged = false;
+    b.cable.plugged = false;
+
+    const aRated = rateRecord(a.reviewStore.read(), "2:255", "easy", "2026-12-31", 2_000);
+    if (aRated._tag !== "Rated") throw new Error(aRated._tag);
+    a.reviewStore.write(aRated.records);
+    await a.sync.flush();
+
+    // Device B writes later in wall time with an earlier review day.
+    const bRated = rateRecord(b.reviewStore.read(), "2:255", "again", TODAY, 3_000);
+    if (bRated._tag !== "Rated") throw new Error(bRated._tag);
+    b.reviewStore.write(bRated.records);
+    await b.sync.flush();
+
+    a.cable.plugged = true;
+    b.cable.plugged = true;
+    await converge(a, b);
+    await converge(a, b);
+
+    for (const device of [a, b]) {
+      expect(active(device)["2:255"]).toMatchObject({
+        step: 2,
+        reviewed: "2026-12-31",
+        due: "2027-01-07",
+      });
+    }
+  });
+
+  it("propagates unenroll tombstones and lets newer restore beat older tombstone", async () => {
+    const { a, b } = await withReview(enrollRecords({}, ["1:1", "2:255"], TODAY, 1_000));
+    const removedEntry = active(a)["2:255"];
+    b.reviewStore.write(unenrollRecord(b.reviewStore.read(), "2:255", 2_000));
+    await converge(b, a);
+    expect(Object.keys(active(a))).toEqual(["1:1"]);
+    expect(Object.keys(active(b))).toEqual(["1:1"]);
+
+    // Restore on A beats the tombstone with a newer timestamp.
+    a.reviewStore.write(restoreRecord(a.reviewStore.read(), "2:255", removedEntry, 3_000));
+    await converge(a, b);
+    expect(Object.keys(active(a)).sort()).toEqual(["1:1", "2:255"]);
+    expect(Object.keys(active(b)).sort()).toEqual(["1:1", "2:255"]);
+  });
+
+  it("guards against wiping the vault when a device boots with empty review storage", async () => {
+    const { a, b } = await withReview(enrollRecords({}, ["1:1", "2:255"], TODAY, 1_000));
+    expect(Object.keys(active(b)).sort()).toEqual(["1:1", "2:255"]);
+
+    // Simulate cleared review storage while quran-sync shadow still remembers the prior agreement.
+    await b.sync.close();
+    b.reviewStore.write({});
+    b.sync = await b.open();
+    await converge(b, a);
+
+    expect(Object.keys(active(a)).sort()).toEqual(["1:1", "2:255"]);
+    expect(Object.keys(active(b)).sort()).toEqual(["1:1", "2:255"]);
+  });
+
+  it("guardBootShadow clears shadow.review only when review storage is missing or unreadable", () => {
+    const storage = memoryStorage();
+    const settings = createSyncSettings(storage);
+    const records = enrollRecords({}, ["1:1"], TODAY, 1_000);
+    settings.update({
+      enabled: true,
+      categories: { bookmarks: true, progress: true, settings: true, notes: false, review: true },
+      shadow: {
+        ...EMPTY_SHADOW,
+        bookmarks: { "1:1": 1 },
+        review: records,
+      },
+    });
+    storage.setItem(STORE_STORAGE_KEY, JSON.stringify({ state: { notes: {} } }));
+
+    // Missing review key resets only shadow.review.
+    guardBootShadow(storage, settings);
+    expect(settings.get().shadow.bookmarks).toEqual({ "1:1": 1 });
+    expect(settings.get().shadow.review).toBeNull();
+
+    // Unreadable review key resets shadow.review.
+    settings.update({ shadow: { ...settings.get().shadow, review: records } });
+    storage.setItem(REVIEW_STORAGE_KEY, "{broken");
+    guardBootShadow(storage, settings);
+    expect(settings.get().shadow.review).toBeNull();
+
+    // Valid review key keeps shadow.review intact.
+    settings.update({ shadow: { ...settings.get().shadow, review: records } });
+    storage.setItem(REVIEW_STORAGE_KEY, serializeReviewRecords(records));
+    guardBootShadow(storage, settings);
+    expect(settings.get().shadow.review).toEqual(records);
+  });
+
+  it("never exposes review schedule keys or metadata to the relay in plaintext", async () => {
+    const { relay, a } = await withReview(enrollRecords({}, ["2:255"], TODAY, 1_000));
+    await a.sync.sync();
+    const seen = JSON.stringify(relay.inspect(a.sync.engine.getState().vaultId!));
+    expect(seen).not.toMatch(/review-schedule|2:255|2026-12-29/);
   });
 });

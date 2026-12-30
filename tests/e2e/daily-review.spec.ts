@@ -65,6 +65,7 @@ test("enroll, recall, rate all three ways, and keep it after a reload", async ({
     notes: { "1:1": { text: "pembuka", updatedAt: 1 } },
   });
   await expect(panel(page)).toContainText("0 hari ini · 0 dijadwalkan");
+  await expect(panel(page)).not.toContainText("Sinkron jadwal:");
   const before = await reading(page);
 
   await page.getByRole("button", { name: "Jadwalkan Al-Faatiha ayat 1", exact: true }).click();
@@ -101,7 +102,8 @@ test("enroll, recall, rate all three ways, and keep it after a reload", async ({
 
   const entries = await saved(page);
   expect([entries["1:1"].step, entries["1:2"].step, entries["1:3"].step]).toEqual([0, 1, 2]);
-  expect(Object.keys(entries["1:1"]).sort()).toEqual(["due", "reviewed", "step"]);
+  expect(Object.keys(entries["1:1"]).sort()).toEqual(["due", "reviewed", "step", "updatedAt"]);
+  expect(Number.isSafeInteger(entries["1:1"].updatedAt)).toBe(true);
 
   await page.reload();
   await expect(panel(page)).toContainText("0 hari ini · 3 dijadwalkan");

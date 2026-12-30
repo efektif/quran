@@ -9,9 +9,18 @@ import {
 } from "../../vendor/@efektif/sync";
 
 import { safeLocalStorage } from "./persistedState";
+import { parseReviewRecords, REVIEW_STORAGE_KEY } from "./reviewSchedule";
 import { STORE_STORAGE_KEY, useQuranStore, type QuranState } from "./store";
 import { QuranSync } from "./sync";
-import { EMPTY_SHADOW, effectiveRelayUrl, syncSettings, useSyncStore } from "./syncSettings";
+import {
+  EMPTY_SHADOW,
+  effectiveRelayUrl,
+  syncSettings,
+  useSyncStore,
+  type SyncSettingsStore,
+  type SyncShadow,
+} from "./syncSettings";
+import { reviewScheduleStore } from "./useReviewSchedule";
 
 /*
  * Runs one QuranSync in the browser: picks storage and relay, keeps a single
@@ -80,16 +89,37 @@ function takeCharge(): Promise<void> {
   });
 }
 
+/**
+ * Reader data gone but agreement left: comparing them would delete everything everywhere.
+ * Checks review storage independently so a fresh or cleared device never wipes the vault.
+ */
+export function guardBootShadow(
+  storage: Pick<Storage, "getItem">,
+  settings: SyncSettingsStore,
+): void {
+  const stored = storage.getItem(STORE_STORAGE_KEY);
+  const reviewStored = storage.getItem(REVIEW_STORAGE_KEY);
+  if (stored === null) {
+    settings.update({ shadow: EMPTY_SHADOW });
+    return;
+  }
+  const patch: Partial<SyncShadow> = {};
+  if (!stored.includes('"notes":')) {
+    // A tab from before notes existed rewrote the store: restore, never delete.
+    patch.notes = null;
+  }
+  if (reviewStored === null || parseReviewRecords(reviewStored).issue?._tag === "Unreadable") {
+    // Fresh or cleared review storage: merge from vault, never wipe it.
+    patch.review = null;
+  }
+  if (Object.keys(patch).length > 0) {
+    settings.update({ shadow: { ...settings.get().shadow, ...patch } });
+  }
+}
+
 async function boot(): Promise<void> {
   syncSettings.reload();
-  // Reader data gone but agreement left: comparing them would delete everything everywhere.
-  const stored = safeLocalStorage.getItem(STORE_STORAGE_KEY);
-  if (stored === null) {
-    syncSettings.update({ shadow: EMPTY_SHADOW });
-  } else if (!stored.includes('"notes":')) {
-    // A tab from before notes existed rewrote the store: restore, never delete.
-    syncSettings.update({ shadow: { ...syncSettings.get().shadow, notes: null } });
-  }
+  guardBootShadow(safeLocalStorage, syncSettings);
   await openClient();
   schedule();
 }
@@ -122,6 +152,7 @@ async function openClient(): Promise<void> {
   engineStorage ??= await openStorage();
   const next = await QuranSync.open({
     store: useQuranStore,
+    reviewStore: reviewScheduleStore,
     settings: syncSettings,
     transport,
     storage: engineStorage,
@@ -183,13 +214,22 @@ function schedule(): void {
     if (navigator.onLine && (client?.engine.getState().pendingChanges ?? 0) > 0) await syncNow();
   };
 
-  useQuranStore.subscribe((state, previous) => {
+  const queueSend = (delay: number) => {
     if (client?.engine.getState().status !== "ready") return;
-    const delay = onlyReadingMoved(state, previous) ? READING_DELAY_MS : TAP_DELAY_MS;
     if (Date.now() + delay >= due) return;
     if (timer !== null) clearTimeout(timer);
     due = Date.now() + delay;
     timer = setTimeout(() => void send(), delay);
+  };
+
+  useQuranStore.subscribe((state, previous) => {
+    const delay = onlyReadingMoved(state, previous) ? READING_DELAY_MS : TAP_DELAY_MS;
+    queueSend(delay);
+  });
+
+  reviewScheduleStore.subscribe(() => {
+    if (!syncSettings.get().categories.review) return;
+    queueSend(TAP_DELAY_MS);
   });
 
   const setOnline = () => {

@@ -98,6 +98,11 @@ const CATEGORY_LABELS: readonly { id: SyncCategory; label: string; detail: strin
     label: "Catatan & tag",
     detail: "Catatan pribadi dan tag ayat, terenkripsi. Mati sampai kamu nyalakan.",
   },
+  {
+    id: "review",
+    label: "Jadwal Murajaah",
+    detail: "Jadwal dan progres hafalan harian, terenkripsi. Mati sampai kamu nyalakan.",
+  },
 ];
 
 function CategoriesSection() {
