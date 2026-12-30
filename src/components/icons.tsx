@@ -67,6 +67,11 @@ export const NextIcon = () => (
     <path d="M16 5h2v14h-2zM4 5v14l10.5-7z" />
   </Icon>
 );
+export const RepeatIcon = () => (
+  <Icon>
+    <path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4m14-1v1a4 4 0 0 1-4 4H3" />
+  </Icon>
+);
 export const BookmarkIcon = ({ filled }: { filled: boolean }) => (
   <Icon solid={filled}>
     <path d="M6 3h12v18l-6-4.5L6 21z" />

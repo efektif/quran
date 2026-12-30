@@ -81,6 +81,9 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
   (`ReadingPositionTracker`), so nothing is recorded before `?ayat=` resolves.
 - New persisted store fields need a validator in `src/lib/persistedState.ts`,
   otherwise they are dropped on load.
+- Murajaah (`src/lib/audioRepeat.ts`) is session-only and overrides
+  auto-advance without writing the preference. While it is active nothing
+  advances the Khatam Planner (`tracksKhatam`), manual scrolling included.
 - Support/sedekah UI never appears on `/surah/*` or `/juz/*`, never opens by
   itself and never gates content.
 

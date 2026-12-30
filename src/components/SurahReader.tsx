@@ -131,6 +131,7 @@ export function SurahReader({ surah, prev, next }: SurahReaderProps) {
         pagerRef={pagerRef}
         positionRef={positionRef}
         scrollToIndex={scrollToIndex}
+        tracksKhatam={audio.tracksKhatam}
       />
     </Suspense>
   ) : null;
@@ -234,6 +235,7 @@ interface ReadingPositionTrackerProps {
   pagerRef: RefObject<HTMLDivElement | null>;
   positionRef: RefObject<number>;
   scrollToIndex: (index: number, behavior?: ScrollBehavior) => void;
+  tracksKhatam: () => boolean;
 }
 
 /**
@@ -246,6 +248,7 @@ function ReadingPositionTracker({
   pagerRef,
   positionRef,
   scrollToIndex,
+  tracksKhatam,
 }: ReadingPositionTrackerProps) {
   const readingMode = useQuranStore((state) => state.readingMode);
   const setLastViewed = useQuranStore((state) => state.setLastViewed);
@@ -257,14 +260,15 @@ function ReadingPositionTracker({
     (ayahNumber: number) => {
       const previous = useReaderPositionStore.getState();
       useReaderPositionStore.setState({ surah: surahNumber, ayah: ayahNumber }, true);
-      if (previous) {
+      // Murajaah moves the feed back and forth; none of that is plan progress.
+      if (previous && tracksKhatam()) {
         const position = { surah: surahNumber, ayah: ayahNumber };
         useQuranStore.getState().trackKhatamPlan(previous, position, dayKey());
       }
       setLastViewed(surahNumber, ayahNumber);
       logAyahRead(surahNumber, ayahNumber, dayKey());
     },
-    [surahNumber, setLastViewed, logAyahRead],
+    [surahNumber, setLastViewed, logAyahRead, tracksKhatam],
   );
 
   // Requested ayah (deep link, resume, search). Declared before the
