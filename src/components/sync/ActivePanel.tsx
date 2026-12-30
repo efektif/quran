@@ -93,6 +93,11 @@ const CATEGORY_LABELS: readonly { id: SyncCategory; label: string; detail: strin
     detail: "Posisi terakhir, ayat yang sudah dibaca, dan rencana khatam",
   },
   { id: "settings", label: "Pengaturan", detail: "Tema, terjemahan, mode baca, dan metode sholat" },
+  {
+    id: "notes",
+    label: "Catatan & tag",
+    detail: "Catatan pribadi dan tag ayat, terenkripsi. Mati sampai kamu nyalakan.",
+  },
 ];
 
 function CategoriesSection() {

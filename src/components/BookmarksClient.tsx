@@ -1,49 +1,162 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { SURAH_INDEX } from "../data/surah-index";
+import { SURAH_NAMES_ID } from "../data/surah-names-id";
+import { matchesAyah } from "../lib/notes";
 import { useHasHydrated, useQuranStore } from "../lib/store";
+import type { NoteDraft } from "./AyahNoteEditor";
+
+const loadEditor = () => import("./AyahNoteEditor");
+const AyahNoteEditor = lazy(async () => ({ default: (await loadEditor()).AyahNoteEditor }));
+
+interface Entry {
+  key: string;
+  surah: number;
+  ayah: number;
+  /** 0 when only a note or tags are left. */
+  savedAt: number;
+  note: string;
+  tags: string[];
+}
+
+interface Toast {
+  message: string;
+  undo: () => void;
+}
+
+const NO_TAGS: string[] = [];
+
+/** Every ayah with a bookmark, a note or a tag. */
+function useEntries(): Entry[] {
+  const bookmarks = useQuranStore((state) => state.bookmarks);
+  const notes = useQuranStore((state) => state.notes);
+  const tags = useQuranStore((state) => state.tags);
+  return useMemo(() => {
+    const savedAt = new Map(
+      bookmarks.map((item) => [`${item.surah}:${item.ayah}`, item.createdAt]),
+    );
+    const keys = new Set([...savedAt.keys(), ...Object.keys(notes), ...Object.keys(tags)]);
+    return [...keys].map((key) => {
+      const [surah, ayah] = key.split(":").map(Number);
+      return {
+        key,
+        surah,
+        ayah,
+        savedAt: savedAt.get(key) ?? 0,
+        note: notes[key]?.text ?? "",
+        tags: tags[key] ?? NO_TAGS,
+      };
+    });
+  }, [bookmarks, notes, tags]);
+}
+
+/** Surahs with the most recently saved first, ayat in mushaf order. */
+function groupBySurah(entries: Entry[]) {
+  const groups = new Map<number, Entry[]>();
+  for (const entry of [...entries].sort((a, b) => b.savedAt - a.savedAt || a.surah - b.surah)) {
+    groups.set(entry.surah, [...(groups.get(entry.surah) ?? []), entry]);
+  }
+  return [...groups].flatMap(([surah, list]) => {
+    const meta = SURAH_INDEX[surah - 1];
+    return meta ? [{ meta, entries: list.sort((a, b) => a.ayah - b.ayah) }] : [];
+  });
+}
+
+const surahNames = (surah: number): string[] => [
+  SURAH_INDEX[surah - 1]?.englishName ?? "",
+  ...(SURAH_NAMES_ID[surah - 1] ?? []),
+];
 
 export function BookmarksClient() {
   const hydrated = useHasHydrated();
-  const bookmarks = useQuranStore((state) => state.bookmarks);
-  const toggleBookmark = useQuranStore((state) => state.toggleBookmark);
+  const entries = useEntries();
+  const [query, setQuery] = useState("");
+  const [tag, setTag] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [editing, setEditing] = useState<{ surah: number; ayah: number } | null>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const drafts = useRef(new Map<string, NoteDraft>());
 
-  const [removed, setRemoved] = useState<{ surah: number; ayah: number } | null>(null);
+  // Fetched up front, so writing a note also works after going offline.
+  useEffect(() => {
+    loadEditor().catch(() => undefined);
+  }, []);
 
-  const remove = (surah: number, ayah: number) => {
-    toggleBookmark(surah, ayah);
-    setRemoved({ surah, ayah });
-  };
-
-  const undo = () => {
-    if (!removed) return;
-    const restored = bookmarks.some((b) => b.surah === removed.surah && b.ayah === removed.ayah);
-    if (!restored) toggleBookmark(removed.surah, removed.ayah);
-    setRemoved(null);
-  };
-
-  const groups = useMemo(() => {
-    const bySurah = new Map<number, number[]>();
-    for (const bookmark of [...bookmarks].sort((a, b) => b.createdAt - a.createdAt)) {
-      const list = bySurah.get(bookmark.surah) ?? [];
-      list.push(bookmark.ayah);
-      bySurah.set(bookmark.surah, list);
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of entries.flatMap((entry) => entry.tags)) {
+      counts.set(item, (counts.get(item) ?? 0) + 1);
     }
-    return [...bySurah.entries()]
-      .map(([surahNumber, ayahs]) => ({
-        meta: SURAH_INDEX[surahNumber - 1],
-        ayahs: [...ayahs].sort((a, b) => a - b),
-      }))
-      .filter((group) => group.meta);
-  }, [bookmarks]);
+    return [...counts].sort(([a], [b]) => a.localeCompare(b));
+  }, [entries]);
+  // The last ayah of the chosen tag may be gone by now.
+  const activeTag = tagCounts.some(([name]) => name === tag) ? tag : null;
+
+  const groups = groupBySurah(
+    entries.filter(
+      (entry) =>
+        (activeTag === null || entry.tags.includes(activeTag)) &&
+        matchesAyah(query, { ...entry, names: surahNames(entry.surah) }),
+    ),
+  );
+
+  const label = ({ surah, ayah }: Entry) => `${SURAH_INDEX[surah - 1].englishName} ${ayah}`;
+
+  const toggleSaved = (surah: number, ayah: number) =>
+    useQuranStore.getState().toggleBookmark(surah, ayah);
+  const isSaved = (surah: number, ayah: number) =>
+    useQuranStore.getState().bookmarks.some((b) => b.surah === surah && b.ayah === ayah);
+
+  const remove = (entry: Entry) => {
+    toggleSaved(entry.surah, entry.ayah);
+    const kept = entry.note || entry.tags.length > 0 ? " Catatan & tag tetap ada." : "";
+    setToast({
+      message: `Bookmark ${label(entry)} dihapus.${kept}`,
+      undo: () => {
+        if (!isSaved(entry.surah, entry.ayah)) toggleSaved(entry.surah, entry.ayah);
+      },
+    });
+  };
+
+  const removeNote = (entry: Entry) => {
+    const { setNote } = useQuranStore.getState();
+    setNote(entry.surah, entry.ayah, "");
+    drafts.current.delete(entry.key);
+    setToast({
+      message: `Catatan ${label(entry)} dihapus.`,
+      undo: () => setNote(entry.surah, entry.ayah, entry.note),
+    });
+  };
+
+  const edit = (entry: Entry, trigger: HTMLElement) => {
+    triggerRef.current = trigger;
+    setToast(null);
+    setEditing({ surah: entry.surah, ayah: entry.ayah });
+  };
+
+  const closed = (key: string, draft: NoteDraft | null) => {
+    if (draft) drafts.current.set(key, draft);
+    else drafts.current.delete(key);
+    setEditing(null);
+    // Safari does not focus clicked buttons, and the row itself may be gone.
+    const trigger = triggerRef.current;
+    requestAnimationFrame(() => (trigger?.isConnected ? trigger : headingRef.current)?.focus());
+  };
+
+  const heading = (
+    <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-bold text-text">
+      Bookmark
+    </h1>
+  );
 
   if (!hydrated) {
     return (
       <div className="py-6">
-        <h1 className="font-display text-2xl font-bold text-text">Bookmark</h1>
+        {heading}
         <p className="mt-6 text-sm text-muted" role="status">
           Memuat bookmark…
         </p>
@@ -51,11 +164,13 @@ export function BookmarksClient() {
     );
   }
 
+  const editingKey = editing ? `${editing.surah}:${editing.ayah}` : "";
+
   return (
     <div className="py-6">
-      <h1 className="font-display text-2xl font-bold text-text">Bookmark</h1>
+      {heading}
 
-      {groups.length === 0 ? (
+      {entries.length === 0 ? (
         <div className="mt-8 rounded-sm border border-border bg-base p-8 text-center">
           <p className="text-sm text-muted">
             Belum ada bookmark. Buka surah lalu tekan tombol Bookmark pada ayat mana pun.
@@ -68,55 +183,94 @@ export function BookmarksClient() {
           </Link>
         </div>
       ) : (
-        <div className="mt-6 flex flex-col gap-6">
-          {groups.map((group) => (
-            <section key={group.meta.number} aria-label={group.meta.englishName}>
-              <div className="mb-2 flex items-baseline justify-between">
-                <h2 className="font-display text-base font-bold text-text">
-                  {group.meta.number}. {group.meta.englishName}
-                </h2>
-                <span className="font-arabic text-lg text-primary">{group.meta.name}</span>
-              </div>
-              <ul className="flex flex-col gap-2">
-                {group.ayahs.map((ayah) => (
-                  <li key={ayah} className="flex items-center gap-2">
-                    <Link
-                      href={`/surah/${group.meta.number}/?ayat=${ayah}`}
-                      aria-label={`Buka ${group.meta.englishName} ayat ${ayah}`}
-                      className="motion-fade flex min-h-12 flex-1 items-center justify-between rounded-sm border border-border bg-base px-4 py-3 hover:border-primary"
-                    >
-                      <span className="text-sm font-medium text-text">Ayat {ayah}</span>
-                      <span className="text-muted" aria-hidden>
-                        →
-                      </span>
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => remove(group.meta.number, ayah)}
-                      aria-label={`Hapus bookmark ${group.meta.englishName} ayat ${ayah}`}
-                      className="motion-fade min-h-12 rounded-sm px-3 text-sm font-semibold text-muted hover:text-text"
-                    >
-                      Hapus
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
+        <>
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label="Cari catatan, surah, atau ayat"
+            placeholder="Cari catatan, surah, atau 2:255"
+            className="mt-4 min-h-12 w-full rounded-sm border border-border bg-base px-3 text-base text-text placeholder:text-muted"
+          />
+          {tagCounts.length > 0 ? (
+            <div role="group" aria-label="Saring menurut tag" className="mt-3 flex flex-wrap gap-2">
+              <FilterPill
+                name="Semua"
+                count={entries.length}
+                active={activeTag === null}
+                onClick={() => setTag(null)}
+              />
+              {tagCounts.map(([name, count]) => (
+                <FilterPill
+                  key={name}
+                  name={name}
+                  count={count}
+                  active={activeTag === name}
+                  onClick={() => setTag(activeTag === name ? null : name)}
+                />
+              ))}
+            </div>
+          ) : null}
+
+          {groups.length === 0 ? (
+            <p role="status" className="mt-8 text-center text-sm text-muted">
+              Tidak ada yang cocok.
+            </p>
+          ) : (
+            <div className="mt-6 flex flex-col gap-6">
+              {groups.map((group) => (
+                <section key={group.meta.number} aria-label={group.meta.englishName}>
+                  <div className="mb-2 flex items-baseline justify-between">
+                    <h2 className="font-display text-base font-bold text-text">
+                      {group.meta.number}. {group.meta.englishName}
+                    </h2>
+                    <span className="font-arabic text-lg text-primary">{group.meta.name}</span>
+                  </div>
+                  <ul className="flex flex-col gap-2">
+                    {group.entries.map((entry) => (
+                      <EntryRow
+                        key={entry.key}
+                        entry={entry}
+                        surahName={group.meta.englishName}
+                        onEdit={(trigger) => edit(entry, trigger)}
+                        onRemove={() => remove(entry)}
+                        onSave={() => toggleSaved(entry.surah, entry.ayah)}
+                        onRemoveNote={() => removeNote(entry)}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
+      {editing ? (
+        <Suspense fallback={null}>
+          <AyahNoteEditor
+            key={editingKey}
+            surah={editing.surah}
+            ayah={editing.ayah}
+            title={`${SURAH_INDEX[editing.surah - 1].englishName} ayat ${editing.ayah}`}
+            draft={drafts.current.get(editingKey)}
+            onClosed={(draft) => closed(editingKey, draft)}
+          />
+        </Suspense>
+      ) : null}
+
       <div role="status" className="fixed inset-x-0 bottom-0 z-30">
-        {removed ? (
+        {toast ? (
           <div className="border-t border-border bg-base">
-            <div className="mx-auto flex min-h-14 w-full max-w-3xl items-center justify-between gap-3 px-4">
-              <p className="text-sm text-text">
-                Bookmark {SURAH_INDEX[removed.surah - 1].englishName} {removed.ayah} dihapus.
-              </p>
+            <div className="mx-auto flex min-h-14 w-full max-w-3xl items-center justify-between gap-3 px-4 py-1">
+              <p className="min-w-0 text-sm text-text">{toast.message}</p>
               <button
                 type="button"
-                onClick={undo}
-                className="motion-fade min-h-11 rounded-sm px-3 text-sm font-bold text-primary hover:bg-surface"
+                onClick={() => {
+                  toast.undo();
+                  setToast(null);
+                }}
+                className="motion-fade min-h-11 shrink-0 rounded-sm px-3 text-sm font-bold text-primary hover:bg-surface"
               >
                 Urungkan
               </button>
@@ -125,5 +279,121 @@ export function BookmarksClient() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+function FilterPill({
+  name,
+  count,
+  active,
+  onClick,
+}: {
+  name: string;
+  count: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`motion-fade min-h-11 max-w-full rounded-sm border px-3 text-sm font-semibold break-all ${
+        active
+          ? "border-primary bg-primary-soft text-primary"
+          : "border-border bg-base text-muted hover:border-primary hover:text-text"
+      }`}
+    >
+      {name} <span className="tabular-nums">({count})</span>
+    </button>
+  );
+}
+
+const rowButton =
+  "motion-fade min-h-12 shrink-0 rounded-sm px-2 text-sm font-semibold text-muted hover:text-text sm:px-3";
+
+function EntryRow({
+  entry,
+  surahName,
+  onEdit,
+  onRemove,
+  onSave,
+  onRemoveNote,
+}: {
+  entry: Entry;
+  surahName: string;
+  onEdit: (trigger: HTMLElement) => void;
+  onRemove: () => void;
+  onSave: () => void;
+  onRemoveNote: () => void;
+}) {
+  const where = `${surahName} ayat ${entry.ayah}`;
+  return (
+    <li>
+      <div className="flex items-center gap-1 sm:gap-2">
+        <Link
+          href={`/surah/${entry.surah}/?ayat=${entry.ayah}`}
+          aria-label={`Buka ${where}`}
+          className="motion-fade flex min-h-12 min-w-0 flex-1 items-center justify-between gap-2 rounded-sm border border-border bg-base px-3 py-2 hover:border-primary sm:px-4"
+        >
+          <span className="text-sm font-medium text-text">
+            Ayat {entry.ayah}
+            {entry.savedAt === 0 ? (
+              <span className="block text-xs font-normal text-muted">Tanpa bookmark</span>
+            ) : null}
+          </span>
+          <span className="text-muted" aria-hidden>
+            →
+          </span>
+        </Link>
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={(event) => onEdit(event.currentTarget)}
+          aria-label={`Catatan dan tag ${where}`}
+          className={rowButton}
+        >
+          Catatan
+        </button>
+        <button
+          type="button"
+          onClick={entry.savedAt === 0 ? onSave : onRemove}
+          aria-label={`${entry.savedAt === 0 ? "Bookmark lagi" : "Hapus bookmark"} ${where}`}
+          className={`${rowButton} w-21`}
+        >
+          {entry.savedAt === 0 ? "Bookmark" : "Hapus"}
+        </button>
+      </div>
+
+      {entry.note || entry.tags.length > 0 ? (
+        <div className="ml-2 border-l-2 border-gold/50 py-1 pl-3">
+          {entry.note ? (
+            <p className="mt-1 line-clamp-4 text-sm leading-6 wrap-anywhere whitespace-pre-wrap text-text">
+              {entry.note}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {entry.tags.map((item) => (
+              <span
+                key={item}
+                className="max-w-full rounded-sm bg-primary-soft px-2 py-0.5 text-xs font-semibold break-all text-primary"
+              >
+                {item}
+              </span>
+            ))}
+            {entry.note ? (
+              <button
+                type="button"
+                onClick={onRemoveNote}
+                aria-label={`Hapus catatan ${where}`}
+                className="motion-fade ml-auto min-h-11 rounded-sm px-2 text-xs font-semibold text-muted hover:text-text"
+              >
+                Hapus catatan
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </li>
   );
 }

@@ -83,8 +83,12 @@ function takeCharge(): Promise<void> {
 async function boot(): Promise<void> {
   syncSettings.reload();
   // Reader data gone but agreement left: comparing them would delete everything everywhere.
-  if (safeLocalStorage.getItem(STORE_STORAGE_KEY) === null) {
+  const stored = safeLocalStorage.getItem(STORE_STORAGE_KEY);
+  if (stored === null) {
     syncSettings.update({ shadow: EMPTY_SHADOW });
+  } else if (!stored.includes('"notes":')) {
+    // A tab from before notes existed rewrote the store: restore, never delete.
+    syncSettings.update({ shadow: { ...syncSettings.get().shadow, notes: null } });
   }
   await openClient();
   schedule();

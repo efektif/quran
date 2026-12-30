@@ -5,6 +5,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { markAyahRead, startNextKhatam, type Khatams } from "./khatam";
 import { advanceByReading, type KhatamPlan } from "./khatamPlanner";
+import { cleanNote, MAX_TAGS_PER_AYAH, normalizeTags, type AyahTags, type Notes } from "./notes";
 import { safeLocalStorage, sanitizePersistedState } from "./persistedState";
 
 export type Theme = "dark" | "light";
@@ -57,6 +58,14 @@ export interface QuranState {
 
   bookmarks: Bookmark[];
   toggleBookmark: (surah: number, ayah: number) => void;
+
+  /** Personal plain-text notes by "surah:ayah"; they outlive the bookmark. */
+  notes: Notes;
+  /** Empty text deletes the note. */
+  setNote: (surah: number, ayah: number, text: string) => void;
+  /** Collections a saved ayah belongs to, by "surah:ayah". */
+  tags: AyahTags;
+  setTags: (surah: number, ayah: number, tags: string[]) => void;
 
   lastViewed: LastViewed | null;
   setLastViewed: (surahNumber: number, ayahNumber: number) => void;
@@ -141,6 +150,25 @@ export const createQuranState: StateCreator<QuranState> = (set, get) => ({
         ? existing.filter((b) => !(b.surah === surah && b.ayah === ayah))
         : [...existing, { surah, ayah, createdAt: Date.now() }],
     });
+  },
+
+  notes: {},
+  setNote: (surah, ayah, text) => {
+    const key = `${surah}:${ayah}`;
+    const { [key]: previous, ...others } = get().notes;
+    const clean = cleanNote(text);
+    if (clean === (previous?.text ?? "")) return;
+    const updatedAt = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1);
+    set({ notes: clean === "" ? others : { ...others, [key]: { text: clean, updatedAt } } });
+  },
+
+  tags: {},
+  setTags: (surah, ayah, tags) => {
+    const key = `${surah}:${ayah}`;
+    const { [key]: previous = [], ...others } = get().tags;
+    const next = normalizeTags(tags).slice(0, Math.max(MAX_TAGS_PER_AYAH, previous.length));
+    if (next.join("\n") === previous.join("\n")) return;
+    set({ tags: next.length === 0 ? others : { ...others, [key]: next } });
   },
 
   lastViewed: null,

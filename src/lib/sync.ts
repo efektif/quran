@@ -17,7 +17,8 @@ import type { StoreApi } from "zustand";
 
 import { ayahNumberOrNull, coversRange, type Khatams } from "./khatam";
 import { isKhatamPlan, mergePlans } from "./khatamPlanner";
-import { sanitizePersistedState } from "./persistedState";
+import { normalizeTag, readNote, type AyahTags, type Notes } from "./notes";
+import { isAyahKey, sanitizePersistedState } from "./persistedState";
 import type { Bookmark, LastViewed, QuranState } from "./store";
 import {
   EMPTY_SHADOW,
@@ -29,6 +30,8 @@ import {
 
 const APP: SyncAppId = "quran";
 const PLAN_RECORD = "khatam-plan";
+const NOTES_RECORD = "ayah-notes";
+const TAGS_RECORD = "ayah-tags";
 
 /**
  * Store fields that follow the reader to every device. Left out on purpose:
@@ -246,6 +249,7 @@ export class QuranSync {
         plan: mergePlans(local.progress.plan ?? null, remote.progress.plan ?? null),
       },
       settings: remote.settings,
+      notes: mergeNotes(local.notes, remote.notes),
     };
     this.#store.setState(toStore(merged, added));
     // Agreeing on what the vault had makes the rest a local change to send.
@@ -276,9 +280,11 @@ export class QuranSync {
     // Its own record, which versions without the planner never read.
     const plan = this.engine.getRecord(APP, "lww", PLAN_RECORD)?.plan;
     const valid = sanitizePersistedState(settings);
+    const notes = this.engine.getRecord(APP, "lww", NOTES_RECORD) ?? {};
+    const pairs = this.engine.getRecord(APP, "or-set", TAGS_RECORD) ?? [];
     return {
       bookmarks: Object.fromEntries(
-        keys.filter(isBookmarkKey).map((key) => {
+        keys.filter(isAyahKey).map((key) => {
           const date = dates[key];
           return [key, typeof date === "number" && date >= 0 ? Math.floor(date) : 0];
         }),
@@ -297,6 +303,15 @@ export class QuranSync {
       settings: Object.fromEntries(
         SETTING_KEYS.filter((key) => key in valid).map((key) => [key, valid[key] as JsonValue]),
       ),
+      notes: {
+        notes: Object.fromEntries(
+          Object.entries(notes).flatMap(([key, value]) => {
+            const note = isAyahKey(key) ? readNote(value) : null;
+            return note === null ? [] : [[key, note] as const];
+          }),
+        ),
+        tags: pairs.filter(isTagPair).sort(),
+      },
     };
   }
 
@@ -307,7 +322,7 @@ export class QuranSync {
 
   /** The vault's view of this device: local values fill what it does not know. */
   #remote(local: Categories): Categories {
-    const { bookmarks, progress, settings } = this.#known();
+    const { bookmarks, progress, settings, notes } = this.#known();
     return {
       bookmarks: Object.fromEntries(
         Object.entries(bookmarks).map(([key, date]) => [key, date || (local.bookmarks[key] ?? 0)]),
@@ -318,13 +333,24 @@ export class QuranSync {
         plan: progress.plan,
       },
       settings: { ...local.settings, ...settings },
+      notes,
     };
   }
 }
 
-const isBookmarkKey = (value: unknown): value is string => {
-  const [, surah, ayah] = /^(\d{1,3}):(\d{1,3})$/.exec(String(value)) ?? [];
-  return ayahNumberOrNull({ surah: Number(surah), ayah: Number(ayah) }) !== null;
+/** One tag on one ayah, as the OR-set holds it: "2:255 doa". */
+const tagPair = (key: string, tag: string): string => `${key} ${tag}`;
+
+function splitTagPair(pair: string): [key: string, tag: string] {
+  const space = pair.indexOf(" ");
+  return [pair.slice(0, space), pair.slice(space + 1)];
+}
+
+/** Pairs this version cannot show are left alone in the vault. */
+const isTagPair = (value: unknown): value is string => {
+  if (typeof value !== "string") return false;
+  const [key, tag] = splitTagPair(value);
+  return isAyahKey(key) && tag !== "" && normalizeTag(tag) === tag;
 };
 
 function readStore(state: QuranState): Categories {
@@ -340,7 +366,7 @@ function readStore(state: QuranState): Categories {
           `${surah}:${ayah}`,
           Math.max(0, Math.floor(createdAt)),
         ])
-        .filter(([key]) => isBookmarkKey(key)),
+        .filter(([key]) => isAyahKey(key)),
     ),
     progress: {
       lastViewed: position && ayahNumberOrNull(position) !== null ? lastViewed : null,
@@ -348,6 +374,12 @@ function readStore(state: QuranState): Categories {
       plan: state.khatamPlan,
     },
     settings: Object.fromEntries(SETTING_KEYS.map((key) => [key, state[key] as JsonValue])),
+    notes: {
+      notes: state.notes,
+      tags: Object.entries(state.tags)
+        .flatMap(([key, tags]) => tags.map((tag) => tagPair(key, tag)))
+        .sort(),
+    },
   };
 }
 
@@ -364,9 +396,29 @@ function toStore(from: Categories, categories: readonly SyncCategory[]): Partial
       khatams: from.progress.khatams,
       khatamPlan: from.progress.plan ?? null,
     }),
+    ...(categories.includes("notes") && {
+      notes: from.notes.notes,
+      tags: tagsByAyah(from.notes.tags),
+    }),
     // Only validated SETTING_KEYS get here.
     ...(categories.includes("settings") && (from.settings as Partial<QuranState>)),
   };
+}
+
+function tagsByAyah(pairs: readonly string[]): AyahTags {
+  const tags: AyahTags = {};
+  for (const [key, tag] of [...pairs].sort().map(splitTagPair)) (tags[key] ??= []).push(tag);
+  return tags;
+}
+
+/** First agreement: keep every tag, and the later note where both wrote one. */
+function mergeNotes(local: Categories["notes"], remote: Categories["notes"]): Categories["notes"] {
+  const notes: Notes = { ...local.notes };
+  for (const [key, theirs] of Object.entries(remote.notes)) {
+    const ours = notes[key];
+    if (ours === undefined || theirs.updatedAt >= ours.updatedAt) notes[key] = theirs;
+  }
+  return { notes, tags: [...new Set([...local.tags, ...remote.tags])].sort() };
 }
 
 function mergeKhatams(a: Khatams, b: Khatams): Khatams {
@@ -392,6 +444,8 @@ function changesSince(category: SyncCategory, shadow: SyncShadow, local: Categor
       const set = Object.fromEntries(changed);
       return [{ type: "lww", appId: APP, recordId: "settings", set }];
     }
+    case "notes":
+      return noteChanges(shadow.notes ?? { notes: {}, tags: [] }, local.notes);
   }
 }
 
@@ -418,6 +472,24 @@ function bookmarkChanges(
       : []),
     ...added.map((key) => ({ ...target, add: key })),
     ...removed.map((key) => ({ ...target, remove: key })),
+  ];
+}
+
+/** One change per note, so a long one never makes an oversized push. */
+function noteChanges(before: Categories["notes"], after: Categories["notes"]): SyncChange[] {
+  const note = { type: "lww", appId: APP, recordId: NOTES_RECORD } as const;
+  const tag = { type: "or-set", appId: APP, recordId: TAGS_RECORD } as const;
+  const [had, has] = [new Set(before.tags), new Set(after.tags)];
+  return [
+    ...Object.entries(after.notes)
+      .filter(([key, { text }]) => before.notes[key]?.text !== text)
+      .map(([key, { text, updatedAt }]) => ({ ...note, set: { [key]: { text, updatedAt } } })),
+    // A tombstone, so the deletion reaches devices that still hold the note.
+    ...Object.keys(before.notes)
+      .filter((key) => !(key in after.notes))
+      .map((key) => ({ ...note, remove: [key] })),
+    ...after.tags.filter((pair) => !had.has(pair)).map((add) => ({ ...tag, add })),
+    ...before.tags.filter((pair) => !has.has(pair)).map((remove) => ({ ...tag, remove })),
   ];
 }
 

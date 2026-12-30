@@ -132,3 +132,43 @@ test("an encrypted account backup restores on a new device", async ({ browser })
   await phone.getByRole("button", { name: "Pulihkan dari cadangan" }).click();
   await expect(phone.getByText("Tersinkron", { exact: true })).toBeVisible();
 });
+
+test("notes stay home until switched on, then follow to a paired device", async ({ browser }) => {
+  const relay = new InMemoryRelay();
+  const laptop = await openDevice(browser, relay);
+  await createVault(laptop);
+  const toggle = (page: Page) => page.getByRole("checkbox", { name: /^Catatan & tag/ });
+  await expect(toggle(laptop)).not.toBeChecked();
+
+  await laptop.goto("/surah/1/");
+  await laptop.getByRole("button", { name: "Bookmark ayat ini" }).first().click();
+  await laptop.goto("/bookmarks/");
+  await laptop.getByRole("button", { name: "Catatan dan tag Al-Faatiha ayat 1" }).click();
+  await laptop.getByRole("textbox", { name: "Catatan" }).fill("Dibaca setiap rakaat");
+  await laptop.getByRole("button", { name: "hafalan", exact: true }).click();
+  await laptop.getByRole("button", { name: "Simpan" }).click();
+  await laptop.goto("/sync/");
+
+  await laptop.getByRole("button", { name: "Buat kode" }).click();
+  const code = await laptop.getByLabel("Kode penghubung").inputValue();
+  const phone = await openDevice(browser, relay);
+  await phone.goto(`/sync/#${code}`);
+  await phone.getByLabel("Nama perangkat ini").fill("Ponsel");
+  await phone.getByRole("button", { name: "Hubungkan", exact: true }).click();
+  await laptop.getByRole("button", { name: "Setujui" }).click();
+  await expect(phone.getByText("Tersinkron", { exact: true })).toBeVisible();
+  await phone.goto("/bookmarks/");
+  await expect(phone.getByRole("link", { name: "Buka Al-Faatiha ayat 1" })).toBeVisible();
+  await expect(phone.getByText("Dibaca setiap rakaat")).toBeHidden();
+
+  await toggle(laptop).check();
+  await laptop.getByRole("button", { name: "Sinkronkan sekarang" }).click();
+  await expect(laptop.getByText("Tersinkron", { exact: true })).toBeVisible();
+  await phone.goto("/sync/");
+  await toggle(phone).check();
+  await phone.getByRole("button", { name: "Sinkronkan sekarang" }).click();
+  await expect(phone.getByText("Tersinkron", { exact: true })).toBeVisible();
+  await phone.goto("/bookmarks/");
+  await expect(phone.getByText("Dibaca setiap rakaat")).toBeVisible();
+  await expect(phone.getByRole("button", { name: "hafalan (1)" })).toBeVisible();
+});

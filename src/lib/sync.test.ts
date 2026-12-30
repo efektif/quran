@@ -68,6 +68,8 @@ function world() {
         settings: createSyncSettings(settingsStorage),
         transport,
         storage,
+        // Looked up per call, so faked time reaches the engine's clock too.
+        now: () => Date.now(),
       });
     return { store, cable, transport, open, sync: await open() };
   };
@@ -316,9 +318,11 @@ describe("reading progress", () => {
     const { a, b } = await twoDevices();
     a.cable.plugged = false;
     b.cable.plugged = false;
-    const start = Date.now();
+    // In the past: the engine dates a read from the future as "now".
+    const start = Date.now() - 1_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
+      vi.setSystemTime(start);
       read(a, 1, 1, 2, 3, 4);
       vi.setSystemTime(start + 100); // b is the later reader
       read(b, 1, 4, 5, 6, 7);
@@ -550,5 +554,178 @@ describe("khatam plan", () => {
     await converge(a, b);
     expect([pages(a), pages(b)]).toEqual([20, 20]);
     expect(a.store.getState().khatamPlan).toEqual(b.store.getState().khatamPlan);
+  });
+});
+
+describe("notes and tags", () => {
+  const note = (device: Device, key = "2:255") => device.store.getState().notes[key]?.text;
+  const tags = (device: Device, key = "2:255") => device.store.getState().tags[key];
+  const write = (device: Device, text: string) => device.store.getState().setNote(2, 255, text);
+  const label = (device: Device, ...list: string[]) =>
+    device.store.getState().setTags(2, 255, list);
+
+  async function withNotes(first: Partial<QuranState> = {}, second: Partial<QuranState> = {}) {
+    const pairOf = await twoDevices(first, second);
+    await pairOf.a.sync.setCategory("notes", true);
+    // The second device has to hold the first one's notes when it merges.
+    await converge(pairOf.a, pairOf.b);
+    await pairOf.b.sync.setCategory("notes", true);
+    await converge(pairOf.a, pairOf.b);
+    return pairOf;
+  }
+
+  // Ahead of every stamp an earlier step left behind, so faked time decides.
+  let clock = Date.now();
+
+  /** Both offline; `first` acts, then `second` a moment later; then both reconnect. */
+  async function concurrently(a: Device, b: Device, first: () => void, second: () => void) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const start = (clock = Math.max(clock, Date.now()) + 10_000);
+      a.cable.plugged = false;
+      b.cable.plugged = false;
+      vi.setSystemTime(start + 100);
+      first();
+      await a.sync.flush();
+      vi.setSystemTime(start + 200);
+      second();
+      await b.sync.flush();
+      vi.setSystemTime(start + 300);
+      a.cable.plugged = true;
+      b.cable.plugged = true;
+      await converge(a, b);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it("stay on the device until the category is switched on", async () => {
+    const { a, b } = await twoDevices();
+    write(a, "Rahasia");
+    label(a, "doa");
+    await converge(a, b);
+    expect([note(b), tags(b)]).toEqual([undefined, undefined]);
+    expect(a.sync.engine.getRecord("quran", "lww", "ayah-notes")).toBeNull();
+    expect(a.sync.engine.getRecord("quran", "or-set", "ayah-tags")).toBeNull();
+  });
+
+  it("join what both devices wrote, keeping the later note", async () => {
+    const { a, b } = await withNotes(
+      {
+        notes: { "2:255": { text: "lama", updatedAt: 1 }, "1:1": { text: "a", updatedAt: 1 } },
+        tags: { "2:255": ["doa"] },
+      },
+      {
+        notes: { "2:255": { text: "baru", updatedAt: 2 }, "1:2": { text: "b", updatedAt: 1 } },
+        tags: { "2:255": ["doa", "hafalan"] },
+      },
+    );
+    for (const device of [a, b]) {
+      expect([note(device), note(device, "1:1"), note(device, "1:2")]).toEqual(["baru", "a", "b"]);
+      expect(tags(device)).toEqual(["doa", "hafalan"]);
+    }
+  });
+
+  it("converge on the later of two concurrent edits", async () => {
+    const { a, b } = await withNotes();
+    write(a, "awal");
+    await converge(a, b);
+    await concurrently(
+      a,
+      b,
+      () => write(a, "dari laptop"),
+      () => write(b, "dari ponsel"),
+    );
+    expect([note(a), note(b)]).toEqual(["dari ponsel", "dari ponsel"]);
+  });
+
+  it("carry a deletion as a tombstone, unless the note was rewritten later", async () => {
+    const { a, b } = await withNotes();
+    write(a, "awal");
+    await converge(a, b);
+    await concurrently(
+      a,
+      b,
+      () => write(a, "diubah"),
+      () => write(b, ""),
+    );
+    expect([note(a), note(b)]).toEqual([undefined, undefined]);
+    expect(a.sync.engine.getRecord("quran", "lww", "ayah-notes")).toEqual({});
+
+    write(a, "lagi");
+    await converge(a, b);
+    await concurrently(
+      a,
+      b,
+      () => write(a, ""),
+      () => write(b, "ditulis ulang"),
+    );
+    expect([note(a), note(b)]).toEqual(["ditulis ulang", "ditulis ulang"]);
+  });
+
+  it("merge tags as an observed-remove set", async () => {
+    const { a, b } = await withNotes();
+    label(a, "doa", "lama");
+    await converge(a, b);
+    await concurrently(
+      a,
+      b,
+      () => label(a, "doa", "hafalan"),
+      () => label(b, "doa", "lama", "hafalan", "tadabbur"),
+    );
+    expect(tags(a)).toEqual(["doa", "hafalan", "tadabbur"]);
+    expect(tags(b)).toEqual(tags(a));
+    // The same tag added on both sides is one value, and one removal ends it.
+    expect(a.sync.engine.getRecord("quran", "or-set", "ayah-tags")).toHaveLength(3);
+    label(b, "doa", "tadabbur");
+    await converge(b, a);
+    expect([tags(a), tags(b)]).toEqual([
+      ["doa", "tadabbur"],
+      ["doa", "tadabbur"],
+    ]);
+  });
+
+  it("merge again after being switched off, without touching other data", async () => {
+    const { a, b } = await withNotes({ bookmarks: [{ surah: 1, ayah: 1, createdAt: 1 }] });
+    await b.sync.setCategory("notes", false);
+    write(a, "dari a");
+    b.store.getState().setNote(1, 1, "dari b");
+    await converge(a, b);
+    expect([note(b), note(a, "1:1")]).toEqual([undefined, undefined]);
+    await b.sync.setCategory("notes", true);
+    await converge(b, a);
+    for (const device of [a, b]) {
+      expect([note(device), note(device, "1:1")]).toEqual(["dari a", "dari b"]);
+      expect(saved(device)).toEqual(["1:1"]);
+    }
+  });
+
+  it("never reach the relay in the clear", async () => {
+    const { relay, a } = await withNotes();
+    write(a, "renungan-rahasia");
+    label(a, "tag-rahasia");
+    await a.sync.sync();
+    const seen = JSON.stringify(relay.inspect(a.sync.engine.getState().vaultId!));
+    expect(seen).not.toMatch(/rahasia|ayah-notes|ayah-tags|2:255/);
+  });
+});
+
+describe("settings saved before notes existed", () => {
+  it("keeps the reader's choices and agreements, with notes off", () => {
+    const storage = memoryStorage();
+    const shadow = { bookmarks: { "1:1": 1 }, progress: null, settings: null };
+    storage.setItem(
+      "quran-sync",
+      JSON.stringify({
+        enabled: true,
+        categories: { bookmarks: false, progress: true, settings: false },
+        shadow,
+      }),
+    );
+    expect(createSyncSettings(storage).get()).toMatchObject({
+      enabled: true,
+      categories: { bookmarks: false, progress: true, settings: false, notes: false },
+      shadow: { ...shadow, notes: null },
+    });
   });
 });

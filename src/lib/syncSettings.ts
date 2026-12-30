@@ -1,7 +1,9 @@
 import type { SyncState } from "../../vendor/@efektif/sync/engine";
 import {
+  arrayOf,
   isCount,
   isJson,
+  isObject,
   isString,
   literal,
   nullable,
@@ -14,6 +16,7 @@ import { create } from "zustand";
 import { isKhatams, type Khatams } from "./khatam";
 import { isKhatamPlan, type KhatamPlan } from "./khatamPlanner";
 import { safeLocalStorage } from "./persistedState";
+import type { AyahNote, Notes } from "./notes";
 import type { LastViewed } from "./store";
 
 /*
@@ -21,7 +24,7 @@ import type { LastViewed } from "./store";
  * page. The engine and its crypto live behind syncClient.ts.
  */
 
-export const SYNC_CATEGORIES = ["bookmarks", "progress", "settings"] as const;
+export const SYNC_CATEGORIES = ["bookmarks", "progress", "settings", "notes"] as const;
 export type SyncCategory = (typeof SYNC_CATEGORIES)[number];
 
 /**
@@ -39,6 +42,8 @@ export interface SyncShadow {
     plan?: KhatamPlan | null;
   } | null;
   settings: Record<string, JsonValue> | null;
+  /** `tags` are "surah:ayah tag" pairs. */
+  notes: { notes: Notes; tags: string[] } | null;
 }
 
 export interface SyncSettings {
@@ -52,13 +57,19 @@ export interface SyncSettings {
   shadow: SyncShadow;
 }
 
-export const EMPTY_SHADOW: SyncShadow = { bookmarks: null, progress: null, settings: null };
+export const EMPTY_SHADOW: SyncShadow = {
+  bookmarks: null,
+  progress: null,
+  settings: null,
+  notes: null,
+};
 
 const DEFAULTS: SyncSettings = {
   enabled: false,
   relayUrl: null,
   storage: null,
-  categories: { bookmarks: true, progress: true, settings: true },
+  // Notes are personal: they leave the device only when the reader says so.
+  categories: { bookmarks: true, progress: true, settings: true, notes: false },
   shadow: EMPTY_SHADOW,
 };
 
@@ -83,6 +94,7 @@ const VALIDATORS: { [K in keyof SyncSettings]: (value: unknown) => value is Sync
     bookmarks: isFlag,
     progress: isFlag,
     settings: isFlag,
+    notes: isFlag,
   }),
   shadow: shape<SyncShadow>({
     bookmarks: nullable(recordOf(isCount)),
@@ -95,6 +107,12 @@ const VALIDATORS: { [K in keyof SyncSettings]: (value: unknown) => value is Sync
       }),
     ),
     settings: nullable(recordOf(isJson)),
+    notes: nullable(
+      shape<NonNullable<SyncShadow["notes"]>>({
+        notes: recordOf(shape<AyahNote>({ text: isString, updatedAt: isCount })),
+        tags: arrayOf(isString),
+      }),
+    ),
   }),
 };
 
@@ -105,8 +123,15 @@ function readSettings(text: string | null): SyncSettings {
   } catch {
     return DEFAULTS;
   }
-  if (typeof stored !== "object" || stored === null) return DEFAULTS;
-  const valid = Object.entries(stored).filter(([key, value]) =>
+  if (!isObject(stored)) return DEFAULTS;
+  // Saved before a category existed: add it without resetting the others.
+  const { categories, shadow } = stored;
+  const migrated = {
+    ...stored,
+    ...(isObject(categories) && { categories: { ...DEFAULTS.categories, ...categories } }),
+    ...(isObject(shadow) && { shadow: { ...EMPTY_SHADOW, ...shadow } }),
+  };
+  const valid = Object.entries(migrated).filter(([key, value]) =>
     VALIDATORS[key as keyof SyncSettings]?.(value),
   );
   return { ...DEFAULTS, ...Object.fromEntries(valid) };

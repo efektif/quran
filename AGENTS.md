@@ -103,6 +103,12 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
 - One tab runs the engine (Web Lock `quran-sync`); tabs share the store through
   `storage` events.
 - The recovery phrase is never persisted.
+- Ayah notes and tags (`src/lib/notes.ts`) are edited on `/bookmarks/` only,
+  never from the reader, and are plain text that stays out of URLs and the
+  clipboard. Their sync category is off by default: one LWW field per note
+  (removal is a tombstone) and an OR-set of `"surah:ayah tag"` pairs.
+- A new sync category must be filled into saved `categories` and `shadow` in
+  `readSettings`, or the reader's sync choices reset.
 - `NEXT_PUBLIC_SYNC_RELAY_URL` sets the default relay; empty means readers enter
   one. `connect-src` allows any https host because of that.
 

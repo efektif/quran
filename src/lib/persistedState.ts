@@ -1,6 +1,7 @@
 import { TRANSLATION_SOURCES } from "../data/translation-sources";
-import { isKhatams } from "./khatam";
+import { ayahNumberOrNull, isKhatams } from "./khatam";
 import { isKhatamPlan } from "./khatamPlanner";
+import { normalizeTags, readNote } from "./notes";
 import { SHOLAT_METHODS } from "./sholatMethods";
 
 type Dict = Record<string, unknown>;
@@ -83,6 +84,29 @@ function isBookmark(value: unknown): boolean {
   );
 }
 
+/** A "surah:ayah" key that names a real ayah. */
+export function isAyahKey(value: unknown): value is string {
+  const [, surah, ayah] = /^([1-9]\d{0,2}):([1-9]\d{0,2})$/.exec(String(value)) ?? [];
+  return ayahNumberOrNull({ surah: Number(surah), ayah: Number(ayah) }) !== null;
+}
+
+/** Entries under a real ayah whose value `read` accepts. */
+function byAyah<T>(value: Dict, read: (item: unknown) => T | null): Record<string, T> {
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, item]) => {
+      const clean = isAyahKey(key) ? read(item) : null;
+      return clean === null ? [] : [[key, clean] as const];
+    }),
+  );
+}
+
+/** No count limit: two devices' tags may merge past it, and dropping would delete them. */
+function readTags(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const tags = normalizeTags(value.filter((tag) => typeof tag === "string"));
+  return tags.length > 0 ? tags : null;
+}
+
 /**
  * Keep only the persisted fields that validate; anything malformed falls back
  * to its default. Collections are filtered per item, so one bad bookmark
@@ -97,6 +121,8 @@ export function sanitizePersistedState(persisted: unknown): Dict {
   if (Array.isArray(persisted.bookmarks)) {
     clean.bookmarks = persisted.bookmarks.filter(isBookmark);
   }
+  if (isDict(persisted.notes)) clean.notes = byAyah(persisted.notes, readNote);
+  if (isDict(persisted.tags)) clean.tags = byAyah(persisted.tags, readTags);
   if (isDict(persisted.readingLog)) {
     clean.readingLog = Object.fromEntries(
       Object.entries(persisted.readingLog)

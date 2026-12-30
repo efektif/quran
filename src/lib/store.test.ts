@@ -17,6 +17,8 @@ vi.stubGlobal("localStorage", {
   },
 });
 
+import { normalizeTag, NOTE_MAX_LENGTH, matchesAyah } from "./notes";
+import { sanitizePersistedState } from "./persistedState";
 import { useQuranStore } from "./store";
 
 function resetStore() {
@@ -26,6 +28,8 @@ function resetStore() {
     enTranslation: null,
     readingMode: "mushaf",
     bookmarks: [],
+    notes: {},
+    tags: {},
     lastViewed: null,
     readingLog: {},
     alKahfDismissedDay: null,
@@ -129,5 +133,87 @@ describe("quran store", () => {
     useQuranStore.setState({ idTranslation: null, enTranslation: null, hiddenTranslations: null });
     useQuranStore.getState().toggleTranslations();
     expect(useQuranStore.getState().idTranslation).toBe("id.indonesian");
+  });
+
+  it("writes, caps and deletes a note", () => {
+    const { setNote } = useQuranStore.getState();
+    setNote(2, 255, "  Ayat Kursi  ");
+    const first = useQuranStore.getState().notes["2:255"];
+    expect(first).toEqual({ text: "Ayat Kursi", updatedAt: expect.any(Number) });
+    setNote(2, 255, "Ayat Kursi");
+    expect(useQuranStore.getState().notes["2:255"]).toBe(first);
+    setNote(2, 255, `${"a".repeat(NOTE_MAX_LENGTH - 1)}🤲`);
+    const capped = useQuranStore.getState().notes["2:255"];
+    expect(capped.text).toBe("a".repeat(NOTE_MAX_LENGTH - 1));
+    expect(capped.updatedAt).toBeGreaterThan(first.updatedAt);
+    setNote(2, 255, "   ");
+    expect(useQuranStore.getState().notes).toEqual({});
+  });
+
+  it("normalizes, deduplicates and caps tags", () => {
+    const { setTags } = useQuranStore.getState();
+    setTags(1, 1, [" Doa ", "doa", "DOA", "Hafalan   Pagi", ""]);
+    expect(useQuranStore.getState().tags["1:1"]).toEqual(["doa", "hafalan pagi"]);
+    setTags(
+      1,
+      2,
+      Array.from({ length: 12 }, (_, index) => `t${index + 10}`),
+    );
+    expect(useQuranStore.getState().tags["1:2"]).toHaveLength(8);
+    expect(normalizeTag("x".repeat(80))).toHaveLength(30);
+    setTags(1, 1, []);
+    expect(useQuranStore.getState().tags["1:1"]).toBeUndefined();
+  });
+
+  it("keeps the note and tags when the bookmark is removed", () => {
+    const { toggleBookmark, setNote, setTags } = useQuranStore.getState();
+    toggleBookmark(18, 10);
+    setNote(18, 10, "Tadabbur");
+    setTags(18, 10, ["doa"]);
+    toggleBookmark(18, 10);
+    expect(useQuranStore.getState().notes["18:10"].text).toBe("Tadabbur");
+    expect(useQuranStore.getState().tags["18:10"]).toEqual(["doa"]);
+  });
+
+  it("loads state saved before notes existed without losing anything", async () => {
+    const legacy = {
+      theme: "dark",
+      idTranslation: null,
+      bookmarks: [{ surah: 2, ayah: 255, createdAt: 7 }],
+    };
+    memoryStorage.set("quran-store", JSON.stringify({ state: legacy, version: 0 }));
+    await useQuranStore.persist.rehydrate();
+    expect(useQuranStore.getState()).toMatchObject({ ...legacy, notes: {}, tags: {} });
+  });
+
+  it("drops only malformed notes and tags from storage", () => {
+    const good = { text: "ok", updatedAt: 1 };
+    const clean = sanitizePersistedState({
+      notes: {
+        "1:1": good,
+        "1:8": good,
+        x: good,
+        "1:2": { text: 4, updatedAt: 1 },
+        "1:3": { text: " ", updatedAt: 1 },
+      },
+      tags: { "1:1": ["Doa", 3, "doa"], "115:1": ["doa"], "1:2": "doa", "1:3": [] },
+    });
+    expect(clean).toEqual({ notes: { "1:1": good }, tags: { "1:1": ["doa"] } });
+  });
+
+  it("finds an ayah by note, tag, surah name or reference", () => {
+    const entry = {
+      surah: 2,
+      ayah: 255,
+      names: ["Al-Baqara", "Al-Baqarah"],
+      note: "Penjagaan malam",
+      tags: ["doa"],
+    };
+    for (const query of ["", "MALAM", "doa", "albaqarah 255", "2:255", "2:", "penjagaan baqara"]) {
+      expect(matchesAyah(query, entry), query).toBe(true);
+    }
+    for (const query of ["2:25", "12:255", "subuh", "25 doa"]) {
+      expect(matchesAyah(query, entry), query).toBe(false);
+    }
   });
 });

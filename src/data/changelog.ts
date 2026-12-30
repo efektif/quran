@@ -8,6 +8,7 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
     date: "2026-12-30",
     items: [
+      "Catatan & tag: tulis renungan per ayat dari halaman Bookmark, kelompokkan dengan tag, dan cari lagi. Ikut tersinkron hanya kalau kamu nyalakan.",
       "Murajaah: ulangi rentang ayat 2×, 3×, 5×, atau terus-menerus dari pemutar audio. Pengulangan tidak menambah halaman di Khatam Planner.",
       "Khatam Planner: pilih target 30, 60, 90 hari atau sendiri, lihat bacaan harianmu, dan lanjut dari halaman berikutnya. Rencana ikut tersinkron ke perangkatmu.",
     ],
