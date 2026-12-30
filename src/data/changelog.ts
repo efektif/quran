@@ -8,6 +8,7 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
     date: "2026-12-30",
     items: [
+      "Pemutar audio: kecepatan 0.75×, 1×, atau 1.25×, dan timer tidur 15, 30, 60 menit atau sampai akhir ayat.",
       "Catatan & tag: tulis renungan per ayat dari halaman Bookmark, kelompokkan dengan tag, dan cari lagi. Ikut tersinkron hanya kalau kamu nyalakan.",
       "Murajaah: ulangi rentang ayat 2×, 3×, 5×, atau terus-menerus dari pemutar audio. Pengulangan tidak menambah halaman di Khatam Planner.",
       "Khatam Planner: pilih target 30, 60, 90 hari atau sendiri, lihat bacaan harianmu, dan lanjut dari halaman berikutnya. Rencana ikut tersinkron ke perangkatmu.",

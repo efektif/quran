@@ -84,6 +84,9 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
 - Murajaah (`src/lib/audioRepeat.ts`) is session-only and overrides
   auto-advance without writing the preference. While it is active nothing
   advances the Khatam Planner (`tracksKhatam`), manual scrolling included.
+- The Sleep Timer (`src/lib/audioTimer.ts`) is session-only, uses an absolute
+  deadline and outranks Murajaah and auto-advance. Playback speed lives in its
+  own localStorage key, outside the synced store.
 - Support/sedekah UI never appears on `/surah/*` or `/juz/*`, never opens by
   itself and never gates content.
 

@@ -4,6 +4,14 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 
 import type { AudioPlayer } from "../lib/audio";
 import { LOOP_CHOICES, repeatCaption, type LoopCount } from "../lib/audioRepeat";
+import {
+  formatRemaining,
+  PLAYBACK_SPEEDS,
+  remainingMs,
+  SLEEP_MODES,
+  type SleepMode,
+  type SleepTimer,
+} from "../lib/audioTimer";
 import { useQuranStore } from "../lib/store";
 import type { Surah } from "../lib/types";
 import { CloseIcon, NextIcon, PrevIcon, RepeatIcon } from "./icons";
@@ -31,25 +39,27 @@ export function AudioPlayerBar({ audio, surah, docked = false }: AudioPlayerBarP
       role="region"
       aria-label="Pemutar audio"
     >
-      <div className="relative mx-auto flex h-16 w-full max-w-3xl items-center px-2 sm:gap-2 sm:px-4">
+      <div className="relative mx-auto flex h-16 w-full max-w-3xl items-center px-1 min-[384px]:px-2 sm:gap-2 sm:px-4">
         <div className="min-w-0 flex-1">
           {audio.failed ? (
             <p className="text-xs leading-5" role="alert">
-              Audio ayat {ayah} gagal dimuat. Periksa koneksi internet.
+              Audio ayat {ayah} gagal dimuat.
+              <span className="max-[383px]:sr-only"> Periksa koneksi internet.</span>
             </p>
           ) : (
             <>
               <p className="truncate text-sm font-medium">
-                <span className="max-[359px]:hidden">{surah.englishName} · </span>
+                <span className="max-[383px]:hidden">{surah.englishName} · </span>
                 Ayat {ayah}
-                <span className="ml-2 text-xs text-on-chrome/80">
+                <span className="ml-2 text-xs text-on-chrome/80 max-[383px]:hidden">
                   {audio.state === "loading" ? "Memuat…" : "Alafasy"}
                 </span>
               </p>
               {repeat ? (
                 <p className="min-h-6 truncate text-xs leading-6 tabular-nums">
                   <span className="sr-only">Murajaah </span>
-                  {repeatCaption(repeat)}
+                  <span className="max-[383px]:sr-only">Ayat </span>
+                  {repeatCaption(repeat).replace("Ayat ", "")}
                 </p>
               ) : (
                 <label className="inline-flex min-h-6 items-center gap-1.5 text-xs whitespace-nowrap text-on-chrome/85 select-none">
@@ -59,13 +69,17 @@ export function AudioPlayerBar({ audio, surah, docked = false }: AudioPlayerBarP
                     onChange={(event) => setAutoAdvance(event.target.checked)}
                     className="h-4 w-4 accent-[var(--gold)]"
                   />
-                  Lanjut otomatis
+                  <span>
+                    <span className="max-[383px]:sr-only">Lanjut </span>
+                    <span className="max-[383px]:capitalize">otomatis</span>
+                  </span>
                 </label>
               )}
             </>
           )}
         </div>
 
+        <ListeningMenu audio={audio} />
         <MurajaahMenu audio={audio} ayah={ayah} totalAyahs={surah.numberOfAyahs} />
         {audio.failed ? (
           <button
@@ -101,43 +115,147 @@ export function AudioPlayerBar({ audio, surah, docked = false }: AudioPlayerBarP
   );
 }
 
-/** Range repeat for memorising. Stays mounted beside the player's controls. */
-function MurajaahMenu({
-  audio,
-  ayah,
-  totalAyahs,
+/** Speed and Sleep Timer. The button keeps one size, whatever it shows. */
+function ListeningMenu({ audio }: { audio: AudioPlayer }) {
+  const { open, setOpen, buttonRef, panelRef } = usePopover<HTMLDivElement>("input:checked");
+  const { speed, sleep } = audio;
+  const timing = sleep.mode !== "off";
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-label={`Kecepatan ${speed}× dan timer tidur${timing ? " (aktif)" : ""}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        className={`motion-fade flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-sm border text-xs leading-4 font-semibold tabular-nums hover:bg-on-chrome/10 ${
+          timing ? "border-gold bg-on-chrome/10" : "border-transparent"
+        }`}
+      >
+        <span>{speed}×</span>
+        {timing ? <SleepRemaining key={sleep.endsAt} sleep={sleep} /> : null}
+      </button>
+
+      {open ? (
+        <div
+          ref={panelRef}
+          role="dialog"
+          aria-label="Kecepatan dan timer tidur"
+          tabIndex={-1}
+          className={PANEL_CLASS}
+        >
+          <fieldset>
+            <legend className="label-caps">Kecepatan</legend>
+            <div className="mt-1 grid grid-cols-3 gap-1">
+              {PLAYBACK_SPEEDS.map((choice) => (
+                <Choice
+                  key={choice}
+                  name="audio-speed"
+                  checked={speed === choice}
+                  onChange={() => audio.setSpeed(choice)}
+                >
+                  {choice}×
+                </Choice>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="mt-3">
+            <legend className="label-caps">Timer tidur</legend>
+            <div className="mt-1 grid grid-cols-3 gap-1">
+              {SLEEP_MODES.map((mode) => (
+                <Choice
+                  key={mode}
+                  name="sleep-timer"
+                  checked={sleep.mode === mode}
+                  onChange={() => audio.setSleep(mode)}
+                  className={mode === "end-of-ayah" ? "col-span-2" : ""}
+                >
+                  {SLEEP_LABELS[mode]}
+                </Choice>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+const SLEEP_LABELS: Record<SleepMode, string> = {
+  off: "Mati",
+  "15m": "15 mnt",
+  "30m": "30 mnt",
+  "60m": "60 mnt",
+  "end-of-ayah": "Akhir ayat",
+};
+
+/** Ticks here, so the countdown does not re-render the reader every second. */
+function SleepRemaining({ sleep }: { sleep: SleepTimer }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(Date.now()), 500);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  return <span>{sleep.endsAt === null ? "Akhir" : formatRemaining(remainingMs(sleep, now))}</span>;
+}
+
+function Choice({
+  children,
+  name,
+  checked,
+  onChange,
+  label,
+  className = "",
 }: {
-  audio: AudioPlayer;
-  ayah: number;
-  totalAyahs: number;
+  children: ReactNode;
+  name: string;
+  checked: boolean;
+  onChange: () => void;
+  label?: string;
+  className?: string;
 }) {
+  return (
+    <label
+      className={`motion-fade flex min-h-11 cursor-pointer items-center justify-center rounded-sm border border-border text-sm font-semibold tabular-nums has-checked:border-primary has-checked:bg-surface has-checked:text-primary has-focus-visible:outline-2 has-focus-visible:outline-primary ${className}`}
+    >
+      <input
+        type="radio"
+        name={name}
+        className="sr-only"
+        checked={checked}
+        onChange={onChange}
+        aria-label={label}
+      />
+      <span aria-hidden={label ? true : undefined}>{children}</span>
+    </label>
+  );
+}
+
+const PANEL_CLASS =
+  "popover-in off-chrome absolute right-4 bottom-full mb-2 max-h-[calc(100dvh-var(--header-h)-6rem)] w-72 max-w-[calc(100%-2rem)] origin-bottom-right overflow-y-auto overscroll-contain rounded-sm border border-border bg-base p-3 text-text";
+
+/**
+ * A popover above the bar: focuses `initialFocus` on opening, closes on an
+ * outside press or focus, and on Escape, which returns focus to its button.
+ */
+function usePopover<Panel extends HTMLElement>(initialFocus: string) {
   const [open, setOpen] = useState(false);
-  const [range, setRange] = useState({ start: 1, end: 1 });
-  const [loops, setLoops] = useState<LoopCount>(3);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLFormElement>(null);
-  const { repeat } = audio;
+  const panelRef = useRef<Panel>(null);
 
   const close = () => {
     setOpen(false);
     buttonRef.current?.focus();
   };
 
-  const toggle = () => {
-    if (!open) {
-      // Taken on opening, so playback moving on does not change the fields.
-      setRange({
-        start: repeat?.startAyah ?? ayah,
-        end: repeat?.endAyah ?? Math.min(ayah + 4, totalAyahs),
-      });
-      if (repeat) setLoops(repeat.targetLoops);
-    }
-    setOpen(!open);
-  };
-
   useEffect(() => {
     if (!open) return;
-    panelRef.current?.querySelector("select")?.focus();
+    panelRef.current?.querySelector<HTMLElement>(initialFocus)?.focus();
     const outside = (target: EventTarget | null) =>
       !panelRef.current?.contains(target as Node) && !buttonRef.current?.contains(target as Node);
     const onPointerOrFocus = (event: Event) => {
@@ -157,7 +275,37 @@ function MurajaahMenu({
       document.removeEventListener("focusin", onPointerOrFocus);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, initialFocus]);
+
+  return { open, setOpen, close, buttonRef, panelRef };
+}
+
+/** Range repeat for memorising. Stays mounted beside the player's controls. */
+function MurajaahMenu({
+  audio,
+  ayah,
+  totalAyahs,
+}: {
+  audio: AudioPlayer;
+  ayah: number;
+  totalAyahs: number;
+}) {
+  const { open, setOpen, close, buttonRef, panelRef } = usePopover<HTMLFormElement>("select");
+  const [range, setRange] = useState({ start: 1, end: 1 });
+  const [loops, setLoops] = useState<LoopCount>(3);
+  const { repeat } = audio;
+
+  const toggle = () => {
+    if (!open) {
+      // Taken on opening, so playback moving on does not change the fields.
+      setRange({
+        start: repeat?.startAyah ?? ayah,
+        end: repeat?.endAyah ?? Math.min(ayah + 4, totalAyahs),
+      });
+      if (repeat) setLoops(repeat.targetLoops);
+    }
+    setOpen(!open);
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -189,7 +337,7 @@ function MurajaahMenu({
           aria-label="Murajaah"
           // Focusable, so a press on its own text does not move focus outside and close it.
           tabIndex={-1}
-          className="popover-in off-chrome absolute right-4 bottom-full mb-2 max-h-[calc(100dvh-var(--header-h)-6rem)] w-72 max-w-[calc(100%-2rem)] origin-bottom-right overflow-y-auto overscroll-contain rounded-sm border border-border bg-base p-3 text-text"
+          className={PANEL_CLASS}
         >
           <p className="label-caps">Murajaah · Ulangi ayat</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
@@ -211,20 +359,15 @@ function MurajaahMenu({
             <legend className="text-xs text-muted">Jumlah putaran</legend>
             <div className="mt-1 grid grid-cols-4 gap-1">
               {LOOP_CHOICES.map((choice) => (
-                <label
+                <Choice
                   key={choice}
-                  className="motion-fade flex min-h-11 cursor-pointer items-center justify-center rounded-sm border border-border text-sm font-semibold tabular-nums has-checked:border-primary has-checked:bg-surface has-checked:text-primary has-focus-visible:outline-2 has-focus-visible:outline-primary"
+                  name="murajaah-loops"
+                  checked={loops === choice}
+                  onChange={() => setLoops(choice)}
+                  label={choice === "infinite" ? "Terus-menerus" : `${choice} kali`}
                 >
-                  <input
-                    type="radio"
-                    name="murajaah-loops"
-                    className="sr-only"
-                    checked={loops === choice}
-                    onChange={() => setLoops(choice)}
-                    aria-label={choice === "infinite" ? "Terus-menerus" : `${choice} kali`}
-                  />
-                  <span aria-hidden>{choice === "infinite" ? "∞" : `${choice}×`}</span>
-                </label>
+                  {choice === "infinite" ? "∞" : `${choice}×`}
+                </Choice>
               ))}
             </div>
           </fieldset>
