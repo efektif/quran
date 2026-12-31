@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 test.use({ serviceWorkers: "block" });
 
 const SCHEDULE = "quran-review-schedule";
+const ACTIVITY = "quran-review-activity";
 const LAST_VIEWED = { surahNumber: 18, ayahNumber: 5, timestamp: 1 };
 
 type Seed = { bookmarks: string[]; notes?: object; tags?: object; schedule?: string };
@@ -271,6 +272,97 @@ for (const width of [320, 390, 768, 1280, 1440]) {
   });
 }
 
+const activity = (page: Page) =>
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), ACTIVITY);
+const week = (page: Page) =>
+  panel(page).getByRole("list", { name: "7 hari terakhir" }).getByRole("listitem");
+
+/** Rated on the two days before 31 December; only the first ayah is due then. */
+const RECENT = JSON.stringify({
+  version: 1,
+  entries: {
+    "1:1": { step: 1, due: "2026-12-31", reviewed: "2026-12-30" },
+    "1:2": { step: 1, due: "2027-01-05", reviewed: "2026-12-29" },
+  },
+});
+
+test("a streak ending yesterday holds today, and a rating extends it", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 31, 12, 0));
+  // An existing reader: the schedule remembers the days, there is no log yet.
+  await open(page, { bookmarks: ["1:1", "1:2"], schedule: RECENT });
+  await expect(panel(page)).toContainText("Beruntun 2 hari");
+  await expect(panel(page)).toContainText("di perangkat ini");
+  await expect(week(page)).toHaveCount(7);
+  await expect(week(page).nth(3)).toContainText("Senin, 28 Desember: belum Murajaah");
+  await expect(week(page).nth(4)).toContainText("Selasa, 29 Desember: sudah Murajaah");
+  await expect(week(page).nth(5)).toContainText("Rabu, 30 Desember: sudah Murajaah");
+  await expect(week(page).nth(6)).toContainText("Hari ini, Kamis, 31 Desember: belum Murajaah");
+  // Done is a tick, not only a colour.
+  await expect(week(page).nth(5)).toContainText("✓");
+  await expect(week(page).nth(6)).not.toContainText("✓");
+
+  // Looking at the answer is not reviewing it.
+  await reveal(page).click();
+  expect(await activity(page)).toBeNull();
+  await rating(page, "Lancar").click();
+  await expect(panel(page)).toContainText("Beruntun 3 hari");
+  await expect(week(page).nth(6)).toContainText("31 Desember: sudah Murajaah");
+  // The rating overwrote the schedule's 30 December; the log kept it.
+  expect(await activity(page)).toEqual(["2026-12-29", "2026-12-30", "2026-12-31"]);
+
+  await page.reload();
+  await expect(panel(page)).toContainText("Beruntun 3 hari");
+});
+
+test("removing an ayah keeps its days in the streak", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 31, 12, 0));
+  await open(page, { bookmarks: ["1:1", "1:2"], schedule: RECENT });
+  await page.getByRole("button", { name: "Keluarkan dari jadwal Al-Faatiha ayat 1" }).click();
+  await expect(panel(page)).toContainText("0 hari ini · 1 dijadwalkan");
+  await expect(panel(page)).toContainText("Beruntun 2 hari");
+});
+
+test("the home card keeps yesterday's streak past midnight", async ({ page }) => {
+  await page.clock.install({ time: new Date(2026, 11, 31, 23, 59) });
+  await open(page, { bookmarks: ["1:1"] });
+  await page.getByRole("button", { name: "Jadwalkan semua (1)" }).click();
+  await expect(panel(page)).toContainText("Beruntun 0 hari");
+  expect(await activity(page)).toBeNull();
+  await reveal(page).click();
+  await rating(page, "Lancar").click();
+  await expect(panel(page)).toContainText("Beruntun 1 hari");
+
+  await page.goto("/");
+  await expect(widget(page)).toContainText("Beruntun 1 hari");
+  await expect(widget(page)).toContainText("di perangkat ini");
+  const dots = widget(page).getByRole("img");
+  await expect(dots).toHaveAccessibleName("Murajaah 1 dari 7 hari terakhir, hari ini sudah");
+  await page.clock.fastForward("02:00");
+  await expect(dots).toHaveAccessibleName("Murajaah 1 dari 7 hari terakhir, hari ini belum");
+  await expect(widget(page)).toContainText("Beruntun 1 hari");
+});
+
+test("a corrupt or unsavable activity log never blocks a rating", async ({ page }) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  await page.addInitScript((key) => {
+    const setItem = Storage.prototype.setItem;
+    setItem.call(localStorage, key, "{not json");
+    Storage.prototype.setItem = function (name, value) {
+      if (name === key) throw new DOMException("full", "QuotaExceededError");
+      setItem.call(this, name, value);
+    };
+  }, ACTIVITY);
+  await open(page, { bookmarks: ["1:1"] });
+  await page.getByRole("button", { name: "Jadwalkan semua (1)" }).click();
+  await reveal(page).click();
+  await rating(page, "Lancar").click();
+  await expect(panel(page)).toContainText("Selesai untuk hari ini.");
+  await expect(panel(page)).toContainText("Beruntun 1 hari");
+  expect((await saved(page))["1:1"].step).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 const widget = (page: Page) => page.getByRole("link", { name: /Murajaah Hari Ini/ });
 const listReady = (page: Page) => expect(page.getByRole("tab", { name: "Surah" })).toBeVisible();
 
@@ -348,10 +440,19 @@ for (const width of [320, 390, 768, 1280, 1440]) {
     await page.clock.setFixedTime(new Date(2026, 11, 29, 12, 0));
     await page.setViewportSize({ width, height: 700 });
     const bookmarks = Array.from({ length: 286 }, (_, index) => `2:${index + 1}`);
+    // The longest streak the log can hold, up to the pinned 29 December.
+    const log = JSON.stringify(
+      Array.from({ length: 400 }, (_, index) =>
+        new Date(Date.UTC(2026, 11, 29 - index)).toISOString().slice(0, 10),
+      ),
+    );
     const card = async (due: string, text: string) => {
       await page.evaluate(
-        ([key, value]) => localStorage.setItem(key!, value!),
-        [SCHEDULE, scheduleOf(...bookmarks.map((key): [string, string] => [key, due]))],
+        (entries) => entries.forEach(([key, value]) => localStorage.setItem(key!, value!)),
+        [
+          [SCHEDULE, scheduleOf(...bookmarks.map((key): [string, string] => [key, due]))],
+          [ACTIVITY, log],
+        ],
       );
       const listTop = async () => (await page.getByRole("tab", { name: "Surah" }).boundingBox())!.y;
       // The page as first painted: prerendered markup and the head script only.
@@ -365,7 +466,18 @@ for (const width of [320, 390, 768, 1280, 1440]) {
       // The card landed in the space that was held for it.
       expect(await listTop()).toBe(firstPaint);
       const box = (await widget(page).boundingBox())!;
-      expect(box.height).toBe(80);
+      expect(box.height).toBe(120);
+      await expect(widget(page)).toContainText("Beruntun 400 hari");
+      // Nothing inside spills out of the card.
+      expect(
+        await widget(page).evaluate((card) => {
+          const outer = card.getBoundingClientRect();
+          return [...card.querySelectorAll("span")].filter((element) => {
+            const inner = element.getBoundingClientRect();
+            return inner.left < outer.left || inner.right > outer.right;
+          }).length;
+        }),
+      ).toBe(0);
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

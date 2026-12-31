@@ -171,7 +171,7 @@ html[data-resume] .resume-slot {
 }
 html[data-review] .review-slot {
   display: block;
-  min-height: 5rem;
+  min-height: 7.5rem;
 }
 
 /* Shortcut hints: the head script sets data-mac before first paint. */

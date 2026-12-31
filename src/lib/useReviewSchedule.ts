@@ -9,6 +9,13 @@
 import { useMemo, useSyncExternalStore } from "react";
 
 import {
+  createActivityLog,
+  parseActivity,
+  reviewedDays,
+  summarizeActivity,
+  type ActivitySummary,
+} from "./reviewActivity";
+import {
   enrollRecords,
   parseReviewRecords,
   rateRecord,
@@ -28,6 +35,7 @@ import {
 const listeners = new Set<() => void>();
 /** Held here when storage is blocked or full, so reviewing still works. */
 let unsaved: string | null = null;
+const activityLog = createActivityLog(() => localStorage);
 
 function readRaw(): string | null {
   if (unsaved !== null) return unsaved;
@@ -39,7 +47,10 @@ function readRaw(): string | null {
 }
 
 function writeRaw(raw: string) {
-  if (raw === readRaw()) return;
+  const previous = readRaw();
+  if (raw === previous) return;
+  // A rating, removal or merge overwrites `reviewed` days: the streak keeps them.
+  activityLog.record(reviewedDays(parseReviewRecords(previous).schedule));
   try {
     localStorage.setItem(REVIEW_STORAGE_KEY, raw);
     unsaved = null;
@@ -128,6 +139,8 @@ export interface ReviewState {
   issue: ScheduleIssue | null;
   /** Local "YYYY-MM-DD"; empty while prerendering. */
   day: string;
+  /** This device's streak and last seven days. */
+  activity: ActivitySummary;
   unsaved: boolean;
   enroll: (keys: readonly string[]) => void;
   unenroll: (key: string) => void;
@@ -143,10 +156,12 @@ const actions: Pick<ReviewState, "enroll" | "unenroll" | "restore" | "rate"> = {
     updateRecords((records) => restoreRecord(records, key, entry, Date.now())),
   rate: (key, rating) => {
     let days: number | null = null;
+    const day = today();
     updateRecords((records) => {
-      const result = rateRecord(records, key, rating, today(), Date.now());
+      const result = rateRecord(records, key, rating, day, Date.now());
       if (result._tag !== "Rated") return records;
       days = result.intervalDays;
+      activityLog.record([day]);
       return result.records;
     });
     return days;
@@ -161,11 +176,17 @@ export function useReviewSchedule(): ReviewState {
     () => "",
   );
   const parsed = useMemo(() => parseReviewRecords(raw), [raw]);
+  const log = useSyncExternalStore(subscribe, activityLog.read, () => null);
+  const activity = useMemo(
+    () => summarizeActivity(parseActivity(log), parsed.schedule, day),
+    [log, parsed, day],
+  );
   return {
     schedule: parsed.schedule,
     issue: parsed.issue,
     ...actions,
     day,
+    activity,
     unsaved: unsaved !== null,
   };
 }

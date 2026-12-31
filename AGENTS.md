@@ -97,6 +97,13 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
   `src/lib/useReviewSchedule.ts`, never through `DailyReview`, which carries
   the audio player. Its space is reserved by `data-review` from the head
   script, so keep that condition matching when the card shows.
+- The Murajaah streak (`src/lib/reviewActivity.ts`) logs local days in
+  `quran-review-activity` (dates only, newest 400), written after a `Rated`
+  result; the streak also counts the schedule's `reviewed` days, which are
+  carried into the log before a write overwrites them. A full or corrupt log
+  never blocks a rating. It stays out of backups and sync (`parseLocalBackup`
+  rejects unknown fields, so older versions could not restore them). The home
+  card has a fixed height, matched by `.review-slot` in `app/globals.css`.
 - Local backups on `/bookmarks/#cadangan` include only bookmarks, ayah notes,
   khatam cycles and review records. Keep import all-or-nothing at validation
   time (2 MiB max) and merge through the stores, preserving review tombstones.

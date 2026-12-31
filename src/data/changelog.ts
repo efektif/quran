@@ -8,6 +8,7 @@ export const CHANGELOG_RELEASES: ChangelogRelease[] = [
   {
     date: "2026-12-31",
     items: [
+      "Runtunan Murajaah (v2.2.0): lihat berapa hari beruntun kamu Murajaah dan titik 7 hari terakhir, di Beranda dan halaman Bookmark. Hari ini yang belum diisi tidak memutus runtunan kemarin. Catatan harinya hanya ada di perangkat ini dan belum ikut cadangan atau sinkronisasi.",
       "Cadangan lokal (v2.1.0): unduh dan gabungkan bookmark, catatan, progres khatam, dan jadwal Murajaah dari file JSON. Lihat jumlah perubahan sebelum memulihkan.",
       "Pengingat Murajaah: pilih jam di halaman Bookmark, lalu impor file .ics ke aplikasi kalender untuk pengingat harian.",
       "Sinkronisasi Jadwal Murajaah (opsional): jadwal dan progres Murajaah Harian kini bisa ikut tersinkron terenkripsi antar perangkat lewat kategori “Jadwal Murajaah” di Sync & Perangkat. Mati secara bawaan sampai kamu nyalakan.",

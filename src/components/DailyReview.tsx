@@ -17,6 +17,7 @@ import { useQuranStore } from "../lib/store";
 import { reviewSyncStatus, SETTINGS_KEY, syncSettings, useSyncStore } from "../lib/syncSettings";
 import { formatDay, type ReviewState } from "../lib/useReviewSchedule";
 import { AudioPlayerBar } from "./AudioPlayerBar";
+import { ReviewStreak } from "./ReviewStreak";
 
 function subscribeReviewSync(listener: () => void) {
   const unsubscribe = syncSettings.subscribe(listener);
@@ -86,6 +87,10 @@ export function DailyReview({ review, queue }: DailyReviewProps) {
           {queue.due.length} hari ini · {queue.scheduled} dijadwalkan
         </p>
       </div>
+
+      {queue.scheduled > 0 || review.activity.week.some((day) => day.done) ? (
+        <ReviewStreak activity={review.activity} />
+      ) : null}
 
       {reviewSyncEnabled ? (
         <p className="mt-1 min-h-5 truncate text-xs leading-5 text-muted">

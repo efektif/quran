@@ -412,7 +412,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** A real calendar day: "2026-02-30" is not one. */
-const isDay = (value: unknown): value is string =>
+export const isDay = (value: unknown): value is string =>
   typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && validDate(value);
 
 function validDate(day: string): boolean {
