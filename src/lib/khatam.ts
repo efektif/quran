@@ -46,6 +46,14 @@ export function startNextKhatam(khatams: Khatams): Khatams {
 export const coversRange = (ranges: readonly AyahRange[], [start, end]: AyahRange): boolean =>
   ranges.some(([from, to]) => from <= start && end <= to);
 
+/** Union the ayat read in each cycle, including cycles just started. */
+export function mergeKhatams(a: Khatams, b: Khatams): Khatams {
+  const cycles = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return Object.fromEntries(
+    [...cycles].map((cycle) => [cycle, unionRanges(a[cycle] ?? [], b[cycle] ?? [])]),
+  );
+}
+
 /** The cycle being read now; null before anything was read. */
 export function currentKhatamView(khatams: Khatams): KhatamView | null {
   return readQuran({ lastRead: null, khatams }).khatams.at(-1) ?? null;

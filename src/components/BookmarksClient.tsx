@@ -11,6 +11,7 @@ import { useHasHydrated, useQuranStore } from "../lib/store";
 import type { NoteDraft } from "./AyahNoteEditor";
 import { formatDay, useReviewSchedule } from "../lib/useReviewSchedule";
 import { DailyReview } from "./DailyReview";
+import { DataBackup } from "./DataBackup";
 
 const loadEditor = () => import("./AyahNoteEditor");
 const AyahNoteEditor = lazy(async () => ({ default: (await loadEditor()).AyahNoteEditor }));
@@ -19,8 +20,8 @@ interface Entry {
   key: string;
   surah: number;
   ayah: number;
-  /** 0 when only a note or tags are left. */
-  savedAt: number;
+  /** Null when only a note or tags are left. */
+  savedAt: number | null;
   note: string;
   tags: string[];
 }
@@ -48,7 +49,7 @@ function useEntries(): Entry[] {
         key,
         surah,
         ayah,
-        savedAt: savedAt.get(key) ?? 0,
+        savedAt: savedAt.get(key) ?? null,
         note: notes[key]?.text ?? "",
         tags: tags[key] ?? NO_TAGS,
       };
@@ -59,7 +60,9 @@ function useEntries(): Entry[] {
 /** Surahs with the most recently saved first, ayat in mushaf order. */
 function groupBySurah(entries: Entry[]) {
   const groups = new Map<number, Entry[]>();
-  for (const entry of [...entries].sort((a, b) => b.savedAt - a.savedAt || a.surah - b.surah)) {
+  for (const entry of [...entries].sort(
+    (a, b) => (b.savedAt ?? -1) - (a.savedAt ?? -1) || a.surah - b.surah,
+  )) {
     groups.set(entry.surah, [...(groups.get(entry.surah) ?? []), entry]);
   }
   return [...groups].flatMap(([surah, list]) => {
@@ -108,11 +111,11 @@ export function BookmarksClient() {
     ),
   );
 
-  const bookmarked = new Set(entries.filter((e) => e.savedAt > 0).map((e) => e.key));
+  const bookmarked = new Set(entries.filter((e) => e.savedAt !== null).map((e) => e.key));
   const queue = reviewQueue(review.schedule, bookmarked, review.day);
   // What "schedule all" would add: the bookmarks under the chosen tag.
   const unscheduled = entries
-    .filter((e) => e.savedAt > 0 && (activeTag === null || e.tags.includes(activeTag)))
+    .filter((e) => e.savedAt !== null && (activeTag === null || e.tags.includes(activeTag)))
     .filter((e) => !(e.key in review.schedule))
     .map((e) => e.key);
 
@@ -179,24 +182,18 @@ export function BookmarksClient() {
     </h1>
   );
 
-  if (!hydrated) {
-    return (
-      <div className="py-6">
-        {heading}
-        <p className="mt-6 text-sm text-muted" role="status">
-          Memuat bookmark…
-        </p>
-      </div>
-    );
-  }
-
   const editingKey = editing ? `${editing.surah}:${editing.ayah}` : "";
 
   return (
     <div className="py-6">
       {heading}
+      <DataBackup hydrated={hydrated} />
 
-      {entries.length === 0 ? (
+      {!hydrated ? (
+        <p className="mt-6 text-sm text-muted" role="status">
+          Memuat bookmark…
+        </p>
+      ) : entries.length === 0 ? (
         <div className="mt-8 rounded-sm border border-border bg-base p-8 text-center">
           <p className="text-sm text-muted">
             Belum ada bookmark. Buka surah lalu tekan tombol Bookmark pada ayat mana pun.
@@ -387,7 +384,7 @@ function EntryRow({
         >
           <span className="text-sm font-medium text-text">
             Ayat {entry.ayah}
-            {entry.savedAt === 0 ? (
+            {entry.savedAt === null ? (
               <span className="block text-xs font-normal text-muted">Tanpa bookmark</span>
             ) : null}
           </span>
@@ -406,15 +403,15 @@ function EntryRow({
         </button>
         <button
           type="button"
-          onClick={entry.savedAt === 0 ? onSave : onRemove}
-          aria-label={`${entry.savedAt === 0 ? "Bookmark lagi" : "Hapus bookmark"} ${where}`}
+          onClick={entry.savedAt === null ? onSave : onRemove}
+          aria-label={`${entry.savedAt === null ? "Bookmark lagi" : "Hapus bookmark"} ${where}`}
           className={`${rowButton} w-21`}
         >
-          {entry.savedAt === 0 ? "Bookmark" : "Hapus"}
+          {entry.savedAt === null ? "Bookmark" : "Hapus"}
         </button>
       </div>
 
-      {entry.savedAt > 0 ? (
+      {entry.savedAt !== null ? (
         <div className="flex min-h-11 items-center justify-between gap-2 pl-3">
           <span className="min-w-0 text-xs text-muted tabular-nums">
             {scheduled

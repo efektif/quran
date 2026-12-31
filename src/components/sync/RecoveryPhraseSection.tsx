@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 
+import { downloadText } from "../../lib/downloadText";
 import { useSyncStore } from "../../lib/syncSettings";
-import { CopyButton, downloadText, primaryButton, secondaryButton, Section } from "./ui";
+import { CopyButton, primaryButton, secondaryButton, Section } from "./ui";
 
 const recoveryKit = (phrase: string) => `AL-QURAN EFEKTIF: FRASA PEMULIHAN
 

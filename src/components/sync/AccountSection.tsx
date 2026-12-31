@@ -3,17 +3,10 @@
 import { useState, type FormEvent } from "react";
 
 import { MIN_PASSPHRASE_LENGTH } from "../../../vendor/@efektif/sync";
+import { downloadText } from "../../lib/downloadText";
 import { requireSync } from "../../lib/syncClient";
 import { useSyncStore } from "../../lib/syncSettings";
-import {
-  downloadText,
-  ErrorText,
-  Field,
-  inputClass,
-  secondaryButton,
-  Section,
-  useAction,
-} from "./ui";
+import { ErrorText, Field, inputClass, secondaryButton, Section, useAction } from "./ui";
 
 const MESSAGES = {
   invalid_input: `Passphrase minimal ${MIN_PASSPHRASE_LENGTH} karakter, tanpa menghitung spasi di awal dan akhir.`,

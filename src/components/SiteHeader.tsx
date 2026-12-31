@@ -253,6 +253,13 @@ function SettingsMenu() {
 
           <MenuSection title="Sync & Perangkat">
             <SyncLink onNavigate={() => setOpen(false)} />
+            <Link
+              href="/bookmarks/#cadangan"
+              onClick={() => setOpen(false)}
+              className="motion-fade mt-2 flex min-h-11 w-full items-center rounded-sm border border-border px-3 text-sm font-medium hover:border-primary"
+            >
+              Cadangan &amp; pengingat
+            </Link>
           </MenuSection>
 
           <MenuSection title="Offline">

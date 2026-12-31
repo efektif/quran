@@ -97,6 +97,10 @@ option is hidden) and `NEXT_PUBLIC_SUPPORT_TELEGRAM_URL`.
   `src/lib/useReviewSchedule.ts`, never through `DailyReview`, which carries
   the audio player. Its space is reserved by `data-review` from the head
   script, so keep that condition matching when the card shows.
+- Local backups on `/bookmarks/#cadangan` include only bookmarks, ayah notes,
+  khatam cycles and review records. Keep import all-or-nothing at validation
+  time (2 MiB max) and merge through the stores, preserving review tombstones.
+  The calendar export uses floating local time and includes no reader data.
 - Time-dependent e2e tests pin the clock with `page.clock`.
 - Support/sedekah UI never appears on `/surah/*` or `/juz/*`, never opens by
   itself and never gates content.

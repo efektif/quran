@@ -35,12 +35,29 @@ export const normalizeTags = (tags: readonly string[]): string[] =>
 
 /** A note from storage or another device; null when it is not one. */
 export function readNote(value: unknown): AyahNote | null {
-  if (typeof value !== "object" || value === null) return null;
-  const { text, updatedAt } = value as Partial<AyahNote>;
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("text" in value) ||
+    !("updatedAt" in value)
+  ) {
+    return null;
+  }
+  const { text, updatedAt } = value;
   if (typeof text !== "string" || typeof updatedAt !== "number") return null;
   if (!Number.isFinite(updatedAt) || updatedAt < 0) return null;
   const clean = cleanNote(text);
   return clean === "" ? null : { text: clean, updatedAt: Math.floor(updatedAt) };
+}
+
+/** Combine notes by ayah. The second map wins when timestamps are equal. */
+export function mergeNotes(first: Notes, second: Notes): Notes {
+  const notes = { ...first };
+  for (const [key, note] of Object.entries(second)) {
+    const previous = notes[key];
+    if (previous === undefined || note.updatedAt >= previous.updatedAt) notes[key] = note;
+  }
+  return notes;
 }
 
 export interface SearchableAyah {

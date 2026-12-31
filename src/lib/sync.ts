@@ -3,7 +3,6 @@ import {
   numberToAyah,
   SyncEngine,
   SyncError,
-  unionRanges,
   type EncryptedAccountBackup,
   type JsonValue,
   type PairingJoin,
@@ -15,9 +14,9 @@ import {
 } from "../../vendor/@efektif/sync";
 import type { StoreApi } from "zustand";
 
-import { ayahNumberOrNull, coversRange, type Khatams } from "./khatam";
+import { ayahNumberOrNull, coversRange, mergeKhatams } from "./khatam";
 import { isKhatamPlan, mergePlans } from "./khatamPlanner";
-import { normalizeTag, readNote, type AyahTags, type Notes } from "./notes";
+import { mergeNotes, normalizeTag, readNote, type AyahTags } from "./notes";
 import { isAyahKey, sanitizePersistedState } from "./persistedState";
 import {
   createMemoryReviewStore,
@@ -274,7 +273,10 @@ export class QuranSync {
         plan: mergePlans(local.progress.plan ?? null, remote.progress.plan ?? null),
       },
       settings: remote.settings,
-      notes: mergeNotes(local.notes, remote.notes),
+      notes: {
+        notes: mergeNotes(local.notes.notes, remote.notes.notes),
+        tags: [...new Set([...local.notes.tags, ...remote.notes.tags])].sort(),
+      },
       review: mergeReviewSchedules(local.review, remote.review),
     };
     this.#store.setState(toStore(merged, added));
@@ -457,23 +459,6 @@ function tagsByAyah(pairs: readonly string[]): AyahTags {
   const tags: AyahTags = {};
   for (const [key, tag] of [...pairs].sort().map(splitTagPair)) (tags[key] ??= []).push(tag);
   return tags;
-}
-
-/** First agreement: keep every tag, and the later note where both wrote one. */
-function mergeNotes(local: Categories["notes"], remote: Categories["notes"]): Categories["notes"] {
-  const notes: Notes = { ...local.notes };
-  for (const [key, theirs] of Object.entries(remote.notes)) {
-    const ours = notes[key];
-    if (ours === undefined || theirs.updatedAt >= ours.updatedAt) notes[key] = theirs;
-  }
-  return { notes, tags: [...new Set([...local.tags, ...remote.tags])].sort() };
-}
-
-function mergeKhatams(a: Khatams, b: Khatams): Khatams {
-  const cycles = new Set([...Object.keys(a), ...Object.keys(b)]);
-  return Object.fromEntries(
-    [...cycles].map((cycle) => [cycle, unionRanges(a[cycle] ?? [], b[cycle] ?? [])]),
-  );
 }
 
 /** What has to be sent so the vault knows everything that happened since `shadow`. */
