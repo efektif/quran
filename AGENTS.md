@@ -149,6 +149,7 @@ Opening this folder in VS Code or Cursor prompts installation.
 - This repository keeps **one** knowledge document: `AGENTS.md`. Do not add
   `README.md`, `docs/`, or other markdown knowledge files unless they are
   product artifacts already required by the project.
+  The one exception is `handoff.md`, which only records the current state.
 - Follow the Efektif root `AGENTS.md` for cross-repo boundaries. This file
   overrides root guidance for work inside this repository.
 - Use manifests and package scripts as the runtime source of truth.
