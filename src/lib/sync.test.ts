@@ -4,6 +4,7 @@ import { createStore } from "zustand/vanilla";
 import {
   InMemoryRelay,
   InMemoryRelayTransport,
+  isEncryptedAccountBackup,
   LocalStorageSyncStorage,
   dismissSend,
   MemorySyncStorage,
@@ -398,6 +399,31 @@ describe("settings", () => {
 });
 
 describe("offline and restarts", () => {
+  it("stops at a failed outbox write and retries without advancing the shadow", async () => {
+    const { a, b } = await twoDevices();
+    a.store.getState().toggleBookmark(1, 1);
+    a.store.getState().toggleBookmark(1, 2);
+
+    const error = new Error("Outbox write failed");
+    const write = a.sync.engine.enqueueChange.bind(a.sync.engine);
+    const enqueue = vi
+      .spyOn(a.sync.engine, "enqueueChange")
+      .mockImplementationOnce(write)
+      .mockRejectedValueOnce(error);
+    try {
+      const flushing = a.sync.flush();
+      expect(a.sync.flush()).toBe(flushing);
+      await expect(flushing).rejects.toBe(error);
+      expect(enqueue).toHaveBeenCalledTimes(2);
+      expect(createSyncSettings(a.settingsStorage).get().shadow.bookmarks).toEqual({});
+    } finally {
+      enqueue.mockRestore();
+    }
+
+    await converge(a, b);
+    expect(saved(b)).toEqual(["1:1", "1:2"]);
+  });
+
   it("sends what changed before the engine was running", async () => {
     const { a, b } = await twoDevices({ bookmarks: [{ surah: 1, ayah: 1, createdAt: 1 }] });
     await a.sync.close();
@@ -483,7 +509,9 @@ describe("account backup", () => {
       account: { email: "pembaca@example.com" },
     });
 
-    const envelope = JSON.parse(JSON.stringify(backup)) as typeof backup;
+    const file = JSON.stringify(backup);
+    const envelope: unknown = JSON.parse(file);
+    if (!isEncryptedAccountBackup(envelope)) throw new Error("Invalid serialized backup");
     const tablet = await device();
     await expect(
       tablet.sync.restoreFromAccountBackup(envelope, "passphrase yang salah", "Tablet"),

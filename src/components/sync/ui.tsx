@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 
 import { syncErrorMessage, type SyncMessages } from "../../lib/syncMessages";
 
@@ -97,6 +97,8 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
+const focusCancel = (button: HTMLButtonElement | null) => button?.focus({ preventScroll: true });
+
 /** Asks once more in place, for actions that cannot be undone. */
 export function ConfirmButton({
   label,
@@ -114,9 +116,17 @@ export function ConfirmButton({
   accessibleLabel?: string;
 }) {
   const [asking, setAsking] = useState(false);
+  const returnFocus = useRef(false);
+  const attachTrigger = useCallback((button: HTMLButtonElement | null) => {
+    if (!button || !returnFocus.current) return;
+    returnFocus.current = false;
+    button.focus({ preventScroll: true });
+  }, []);
+
   if (!asking) {
     return (
       <button
+        ref={attachTrigger}
         type="button"
         disabled={busy}
         aria-label={accessibleLabel}
@@ -134,8 +144,11 @@ export function ConfirmButton({
         {/* The safe answer takes the focus the first button just lost. */}
         <button
           type="button"
-          autoFocus
-          onClick={() => setAsking(false)}
+          ref={focusCancel}
+          onClick={() => {
+            returnFocus.current = true;
+            setAsking(false);
+          }}
           className={secondaryButton}
         >
           Batal
@@ -165,32 +178,4 @@ export function SasCode({ sas }: { sas: string }) {
       {sas.slice(0, 3)} {sas.slice(3)}
     </p>
   );
-}
-
-/** "Chrome di Android": enough to recognise a device in the list. */
-export function defaultDeviceName(): string {
-  const agent = navigator.userAgent;
-  const pick = (names: readonly (readonly [RegExp, string])[], fallback: string) =>
-    names.find(([pattern]) => pattern.test(agent))?.[1] ?? fallback;
-  const browser = pick(
-    [
-      [/Edg/, "Edge"],
-      [/Firefox|FxiOS/, "Firefox"],
-      [/Chrome|CriOS/, "Chrome"],
-      [/Safari/, "Safari"],
-    ],
-    "Browser",
-  );
-  const system = pick(
-    [
-      [/iPhone/, "iPhone"],
-      [/iPad/, "iPad"],
-      [/Android/, "Android"],
-      [/Windows/, "Windows"],
-      [/Mac/, "Mac"],
-      [/Linux/, "Linux"],
-    ],
-    "perangkat ini",
-  );
-  return `${browser} di ${system}`;
 }

@@ -7,11 +7,11 @@ import {
   SyncError,
   type PairingJoin,
 } from "../../../vendor/@efektif/sync";
+import { defaultDeviceName } from "../../lib/deviceName";
 import { foreignRelay, readPairingCode, requireSync, syncNow } from "../../lib/syncClient";
 import { useSyncStore } from "../../lib/syncSettings";
 import { Tabs } from "../Tabs";
 import {
-  defaultDeviceName,
   ErrorText,
   Field,
   inputClass,
@@ -304,14 +304,14 @@ function PhraseForm({ deviceName }: { deviceName: string }) {
 }
 
 function BackupForm({ deviceName }: { deviceName: string }) {
-  const [file, setFile] = useState<File | null>(null);
   const [passphrase, setPassphrase] = useState("");
   const { busy, error, run } = useAction();
 
-  const restore = (event: FormEvent) => {
+  const restore = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const file = new FormData(event.currentTarget).get("backup");
     void run(async () => {
-      const envelope = await readBackup(file);
+      const envelope = await readBackup(file instanceof File ? file : null);
       await requireSync().restoreFromAccountBackup(envelope, passphrase, deviceName);
       void syncNow();
     });
@@ -322,9 +322,9 @@ function BackupForm({ deviceName }: { deviceName: string }) {
       <Field label="Berkas cadangan" hint="Berkas .json yang kamu unduh saat membuat cadangan.">
         <input
           type="file"
+          name="backup"
           required
           accept="application/json,.json"
-          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           className="min-h-11 w-full text-sm text-text file:mr-3 file:min-h-11 file:rounded-sm file:border file:border-border file:bg-surface file:px-3 file:font-semibold file:text-text"
         />
       </Field>

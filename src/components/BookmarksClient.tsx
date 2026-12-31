@@ -9,7 +9,7 @@ import { matchesAyah } from "../lib/notes";
 import { reviewQueue, type ReviewEntry } from "../lib/reviewSchedule";
 import { useHasHydrated, useQuranStore } from "../lib/store";
 import type { NoteDraft } from "./AyahNoteEditor";
-import { formatDay, useReviewSchedule } from "../lib/useReviewSchedule";
+import { formatDay, useReviewSchedule, type ReviewState } from "../lib/useReviewSchedule";
 import { DailyReview } from "./DailyReview";
 import { DataBackup } from "./DataBackup";
 
@@ -29,6 +29,13 @@ interface Entry {
 interface Toast {
   message: string;
   undo: () => void;
+}
+
+interface EntryActions {
+  edit: (entry: Entry, trigger: HTMLElement) => void;
+  remove: (entry: Entry) => void;
+  removeNote: (entry: Entry) => void;
+  toggleScheduled: (entry: Entry) => void;
 }
 
 const NO_TAGS: string[] = [];
@@ -76,12 +83,17 @@ const surahNames = (surah: number): string[] => [
   ...(SURAH_NAMES_ID[surah - 1] ?? []),
 ];
 
+const label = ({ surah, ayah }: Entry) => `${SURAH_INDEX[surah - 1].englishName} ${ayah}`;
+
+const toggleSaved = (surah: number, ayah: number) =>
+  useQuranStore.getState().toggleBookmark(surah, ayah);
+const isSaved = (surah: number, ayah: number) =>
+  useQuranStore.getState().bookmarks.some((b) => b.surah === surah && b.ayah === ayah);
+
 export function BookmarksClient() {
   const hydrated = useHasHydrated();
   const entries = useEntries();
   const review = useReviewSchedule();
-  const [query, setQuery] = useState("");
-  const [tag, setTag] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [editing, setEditing] = useState<{ surah: number; ayah: number } | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
@@ -92,39 +104,6 @@ export function BookmarksClient() {
   useEffect(() => {
     loadEditor().catch(() => undefined);
   }, []);
-
-  const tagCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const item of entries.flatMap((entry) => entry.tags)) {
-      counts.set(item, (counts.get(item) ?? 0) + 1);
-    }
-    return [...counts].sort(([a], [b]) => a.localeCompare(b));
-  }, [entries]);
-  // The last ayah of the chosen tag may be gone by now.
-  const activeTag = tagCounts.some(([name]) => name === tag) ? tag : null;
-
-  const groups = groupBySurah(
-    entries.filter(
-      (entry) =>
-        (activeTag === null || entry.tags.includes(activeTag)) &&
-        matchesAyah(query, { ...entry, names: surahNames(entry.surah) }),
-    ),
-  );
-
-  const bookmarked = new Set(entries.filter((e) => e.savedAt !== null).map((e) => e.key));
-  const queue = reviewQueue(review.schedule, bookmarked, review.day);
-  // What "schedule all" would add: the bookmarks under the chosen tag.
-  const unscheduled = entries
-    .filter((e) => e.savedAt !== null && (activeTag === null || e.tags.includes(activeTag)))
-    .filter((e) => !(e.key in review.schedule))
-    .map((e) => e.key);
-
-  const label = ({ surah, ayah }: Entry) => `${SURAH_INDEX[surah - 1].englishName} ${ayah}`;
-
-  const toggleSaved = (surah: number, ayah: number) =>
-    useQuranStore.getState().toggleBookmark(surah, ayah);
-  const isSaved = (surah: number, ayah: number) =>
-    useQuranStore.getState().bookmarks.some((b) => b.surah === surah && b.ayah === ayah);
 
   const remove = (entry: Entry) => {
     toggleSaved(entry.surah, entry.ayah);
@@ -176,114 +155,25 @@ export function BookmarksClient() {
     requestAnimationFrame(() => (trigger?.isConnected ? trigger : headingRef.current)?.focus());
   };
 
-  const heading = (
-    <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-bold text-text">
-      Bookmark
-    </h1>
-  );
-
   const editingKey = editing ? `${editing.surah}:${editing.ayah}` : "";
 
   return (
     <div className="py-6">
-      {heading}
+      <h1 ref={headingRef} tabIndex={-1} className="font-display text-2xl font-bold text-text">
+        Bookmark
+      </h1>
       <DataBackup hydrated={hydrated} />
 
       {!hydrated ? (
         <p className="mt-6 text-sm text-muted" role="status">
           Memuat bookmark…
         </p>
-      ) : entries.length === 0 ? (
-        <div className="mt-8 rounded-sm border border-border bg-base p-8 text-center">
-          <p className="text-sm text-muted">
-            Belum ada bookmark. Buka surah lalu tekan tombol Bookmark pada ayat mana pun.
-          </p>
-          <Link
-            href="/"
-            className="motion-fade mt-4 inline-flex min-h-11 items-center rounded-sm bg-primary px-4 text-sm font-bold text-on-primary"
-          >
-            Mulai membaca
-          </Link>
-        </div>
       ) : (
-        <>
-          {bookmarked.size > 0 ? <DailyReview review={review} queue={queue} /> : null}
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label="Cari catatan, surah, atau ayat"
-            placeholder="Cari catatan, surah, atau 2:255"
-            className="mt-4 min-h-12 w-full rounded-sm border border-border bg-base px-3 text-base text-text placeholder:text-muted"
-          />
-          {tagCounts.length > 0 ? (
-            <div role="group" aria-label="Saring menurut tag" className="mt-3 flex flex-wrap gap-2">
-              <FilterPill
-                name="Semua"
-                count={entries.length}
-                active={activeTag === null}
-                onClick={() => setTag(null)}
-              />
-              {tagCounts.map(([name, count]) => (
-                <FilterPill
-                  key={name}
-                  name={name}
-                  count={count}
-                  active={activeTag === name}
-                  onClick={() => setTag(activeTag === name ? null : name)}
-                />
-              ))}
-            </div>
-          ) : null}
-          {bookmarked.size > 0 ? (
-            <button
-              type="button"
-              // Stays focusable after use, so keyboard focus is not dropped.
-              aria-disabled={unscheduled.length === 0}
-              onClick={() => review.enroll(unscheduled)}
-              className="motion-fade mt-3 min-h-11 w-full rounded-sm border border-border bg-base px-3 text-sm font-semibold break-all text-primary tabular-nums hover:border-primary aria-disabled:text-muted aria-disabled:hover:border-border"
-            >
-              {unscheduled.length === 0
-                ? "Semua sudah dijadwalkan"
-                : `Jadwalkan ${activeTag === null ? "semua" : `tag “${activeTag}”`} (${unscheduled.length})`}
-            </button>
-          ) : null}
-
-          {groups.length === 0 ? (
-            <p role="status" className="mt-8 text-center text-sm text-muted">
-              Tidak ada yang cocok.
-            </p>
-          ) : (
-            <div className="mt-6 flex flex-col gap-6">
-              {groups.map((group) => (
-                <section key={group.meta.number} aria-label={group.meta.englishName}>
-                  <div className="mb-2 flex items-baseline justify-between">
-                    <h2 className="font-display text-base font-bold text-text">
-                      {group.meta.number}. {group.meta.englishName}
-                    </h2>
-                    <span className="font-arabic text-lg text-primary">{group.meta.name}</span>
-                  </div>
-                  <ul className="flex flex-col gap-2">
-                    {group.entries.map((entry) => (
-                      <EntryRow
-                        key={entry.key}
-                        entry={entry}
-                        surahName={group.meta.englishName}
-                        onEdit={(trigger) => edit(entry, trigger)}
-                        onRemove={() => remove(entry)}
-                        onSave={() => toggleSaved(entry.surah, entry.ayah)}
-                        onRemoveNote={() => removeNote(entry)}
-                        scheduled={review.schedule[entry.key]}
-                        today={review.day}
-                        onSchedule={() => toggleScheduled(entry)}
-                      />
-                    ))}
-                  </ul>
-                </section>
-              ))}
-            </div>
-          )}
-        </>
+        <BookmarkCollection
+          entries={entries}
+          review={review}
+          actions={{ edit, remove, removeNote, toggleScheduled }}
+        />
       )}
 
       {editing ? (
@@ -319,6 +209,144 @@ export function BookmarksClient() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+function BookmarkCollection({
+  entries,
+  review,
+  actions,
+}: {
+  entries: Entry[];
+  review: ReviewState;
+  actions: EntryActions;
+}) {
+  const [query, setQuery] = useState("");
+  const [tag, setTag] = useState<string | null>(null);
+  const tagCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of entries.flatMap((entry) => entry.tags)) {
+      counts.set(item, (counts.get(item) ?? 0) + 1);
+    }
+    return [...counts].sort(([a], [b]) => a.localeCompare(b));
+  }, [entries]);
+  // The last ayah of the chosen tag may be gone by now.
+  const activeTag = tagCounts.some(([name]) => name === tag) ? tag : null;
+
+  if (entries.length === 0) {
+    return (
+      <div className="mt-8 rounded-sm border border-border bg-base p-8 text-center">
+        <p className="text-sm text-muted">
+          Belum ada bookmark. Buka surah lalu tekan tombol Bookmark pada ayat mana pun.
+        </p>
+        <Link
+          href="/"
+          className="motion-fade mt-4 inline-flex min-h-11 items-center rounded-sm bg-primary px-4 text-sm font-bold text-on-primary"
+        >
+          Mulai membaca
+        </Link>
+      </div>
+    );
+  }
+
+  const matchesTag = (entry: Entry) => activeTag === null || entry.tags.includes(activeTag);
+  const groups = groupBySurah(
+    entries.filter(
+      (entry) =>
+        matchesTag(entry) && matchesAyah(query, { ...entry, names: surahNames(entry.surah) }),
+    ),
+  );
+
+  const bookmarks = entries.filter((entry) => entry.savedAt !== null);
+  const queue = reviewQueue(
+    review.schedule,
+    new Set(bookmarks.map((entry) => entry.key)),
+    review.day,
+  );
+  // Scheduling under a tag covers its bookmarks even when a search is active.
+  const unscheduled = bookmarks
+    .filter((entry) => matchesTag(entry) && !(entry.key in review.schedule))
+    .map((entry) => entry.key);
+
+  return (
+    <>
+      {bookmarks.length > 0 ? <DailyReview review={review} queue={queue} /> : null}
+      <input
+        type="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        aria-label="Cari catatan, surah, atau ayat"
+        placeholder="Cari catatan, surah, atau 2:255"
+        className="mt-4 min-h-12 w-full rounded-sm border border-border bg-base px-3 text-base text-text placeholder:text-muted"
+      />
+      {tagCounts.length > 0 ? (
+        <div role="group" aria-label="Saring menurut tag" className="mt-3 flex flex-wrap gap-2">
+          <FilterPill
+            name="Semua"
+            count={entries.length}
+            active={activeTag === null}
+            onClick={() => setTag(null)}
+          />
+          {tagCounts.map(([name, count]) => (
+            <FilterPill
+              key={name}
+              name={name}
+              count={count}
+              active={activeTag === name}
+              onClick={() => setTag(activeTag === name ? null : name)}
+            />
+          ))}
+        </div>
+      ) : null}
+      {bookmarks.length > 0 ? (
+        <button
+          type="button"
+          // Stays focusable after use, so keyboard focus is not dropped.
+          aria-disabled={unscheduled.length === 0}
+          onClick={() => review.enroll(unscheduled)}
+          className="motion-fade mt-3 min-h-11 w-full rounded-sm border border-border bg-base px-3 text-sm font-semibold break-all text-primary tabular-nums hover:border-primary aria-disabled:text-muted aria-disabled:hover:border-border"
+        >
+          {unscheduled.length === 0
+            ? "Semua sudah dijadwalkan"
+            : `Jadwalkan ${activeTag === null ? "semua" : `tag “${activeTag}”`} (${unscheduled.length})`}
+        </button>
+      ) : null}
+
+      {groups.length === 0 ? (
+        <p role="status" className="mt-8 text-center text-sm text-muted">
+          Tidak ada yang cocok.
+        </p>
+      ) : (
+        <div className="mt-6 flex flex-col gap-6">
+          {groups.map((group) => (
+            <section key={group.meta.number} aria-label={group.meta.englishName}>
+              <div className="mb-2 flex items-baseline justify-between">
+                <h2 className="font-display text-base font-bold text-text">
+                  {group.meta.number}. {group.meta.englishName}
+                </h2>
+                <span className="font-arabic text-lg text-primary">{group.meta.name}</span>
+              </div>
+              <ul className="flex flex-col gap-2">
+                {group.entries.map((entry) => (
+                  <EntryRow
+                    key={entry.key}
+                    entry={entry}
+                    surahName={group.meta.englishName}
+                    onEdit={(trigger) => actions.edit(entry, trigger)}
+                    onRemove={() => actions.remove(entry)}
+                    onSave={() => toggleSaved(entry.surah, entry.ayah)}
+                    onRemoveNote={() => actions.removeNote(entry)}
+                    scheduled={review.schedule[entry.key]}
+                    today={review.day}
+                    onSchedule={() => actions.toggleScheduled(entry)}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -374,6 +402,7 @@ function EntryRow({
   onSchedule: () => void;
 }) {
   const where = `${surahName} ayat ${entry.ayah}`;
+  const saved = entry.savedAt !== null;
   return (
     <li>
       <div className="flex items-center gap-1 sm:gap-2">
@@ -384,7 +413,7 @@ function EntryRow({
         >
           <span className="text-sm font-medium text-text">
             Ayat {entry.ayah}
-            {entry.savedAt === null ? (
+            {!saved ? (
               <span className="block text-xs font-normal text-muted">Tanpa bookmark</span>
             ) : null}
           </span>
@@ -403,61 +432,91 @@ function EntryRow({
         </button>
         <button
           type="button"
-          onClick={entry.savedAt === null ? onSave : onRemove}
-          aria-label={`${entry.savedAt === null ? "Bookmark lagi" : "Hapus bookmark"} ${where}`}
+          onClick={saved ? onRemove : onSave}
+          aria-label={`${saved ? "Hapus bookmark" : "Bookmark lagi"} ${where}`}
           className={`${rowButton} w-21`}
         >
-          {entry.savedAt === null ? "Bookmark" : "Hapus"}
+          {saved ? "Hapus" : "Bookmark"}
         </button>
       </div>
 
-      {entry.savedAt !== null ? (
-        <div className="flex min-h-11 items-center justify-between gap-2 pl-3">
-          <span className="min-w-0 text-xs text-muted tabular-nums">
-            {scheduled
-              ? `Murajaah: ${scheduled.due <= today ? "hari ini" : formatDay(scheduled.due)}`
-              : "Belum dijadwalkan"}
+      {saved ? (
+        <EntrySchedule where={where} scheduled={scheduled} today={today} onSchedule={onSchedule} />
+      ) : null}
+      <EntryNotes where={where} note={entry.note} tags={entry.tags} onRemoveNote={onRemoveNote} />
+    </li>
+  );
+}
+
+function EntrySchedule({
+  where,
+  scheduled,
+  today,
+  onSchedule,
+}: {
+  where: string;
+  scheduled: ReviewEntry | undefined;
+  today: string;
+  onSchedule: () => void;
+}) {
+  return (
+    <div className="flex min-h-11 items-center justify-between gap-2 pl-3">
+      <span className="min-w-0 text-xs text-muted tabular-nums">
+        {scheduled
+          ? `Murajaah: ${scheduled.due <= today ? "hari ini" : formatDay(scheduled.due)}`
+          : "Belum dijadwalkan"}
+      </span>
+      <button
+        type="button"
+        onClick={onSchedule}
+        aria-label={`${scheduled ? "Keluarkan dari jadwal" : "Jadwalkan"} ${where}`}
+        className="motion-fade min-h-11 w-28 shrink-0 rounded-sm text-xs font-semibold text-primary hover:bg-surface"
+      >
+        {scheduled ? "Keluarkan" : "Jadwalkan"}
+      </button>
+    </div>
+  );
+}
+
+function EntryNotes({
+  where,
+  note,
+  tags,
+  onRemoveNote,
+}: {
+  where: string;
+  note: string;
+  tags: string[];
+  onRemoveNote: () => void;
+}) {
+  if (!note && tags.length === 0) return null;
+  return (
+    <div className="ml-2 border-l-2 border-gold/50 py-1 pl-3">
+      {note ? (
+        <p className="mt-1 line-clamp-4 text-sm leading-6 wrap-anywhere whitespace-pre-wrap text-text">
+          {note}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {tags.map((item) => (
+          <span
+            key={item}
+            className="max-w-full rounded-sm bg-primary-soft px-2 py-0.5 text-xs font-semibold break-all text-primary"
+          >
+            {item}
           </span>
+        ))}
+        {note ? (
           <button
             type="button"
-            onClick={onSchedule}
-            aria-label={`${scheduled ? "Keluarkan dari jadwal" : "Jadwalkan"} ${where}`}
-            className="motion-fade min-h-11 w-28 shrink-0 rounded-sm text-xs font-semibold text-primary hover:bg-surface"
+            onClick={onRemoveNote}
+            aria-label={`Hapus catatan ${where}`}
+            className="motion-fade ml-auto min-h-11 rounded-sm px-2 text-xs font-semibold text-muted hover:text-text"
           >
-            {scheduled ? "Keluarkan" : "Jadwalkan"}
+            Hapus catatan
           </button>
-        </div>
-      ) : null}
-
-      {entry.note || entry.tags.length > 0 ? (
-        <div className="ml-2 border-l-2 border-gold/50 py-1 pl-3">
-          {entry.note ? (
-            <p className="mt-1 line-clamp-4 text-sm leading-6 wrap-anywhere whitespace-pre-wrap text-text">
-              {entry.note}
-            </p>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {entry.tags.map((item) => (
-              <span
-                key={item}
-                className="max-w-full rounded-sm bg-primary-soft px-2 py-0.5 text-xs font-semibold break-all text-primary"
-              >
-                {item}
-              </span>
-            ))}
-            {entry.note ? (
-              <button
-                type="button"
-                onClick={onRemoveNote}
-                aria-label={`Hapus catatan ${where}`}
-                className="motion-fade ml-auto min-h-11 rounded-sm px-2 text-xs font-semibold text-muted hover:text-text"
-              >
-                Hapus catatan
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
-    </li>
+        ) : null}
+      </div>
+    </div>
   );
 }

@@ -206,9 +206,8 @@ for (const [width, height] of [
       expect(box.x, query).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, query).toBeLessThanOrEqual(width);
       expect(box.y + box.height, query).toBeLessThanOrEqual(height);
-      const overflow = await page.evaluate(() => {
-        const inner = [...document.querySelectorAll("[role=dialog], [role=dialog] *:not(input)")];
-        return [document.documentElement, ...inner]
+      const overflow = await spotlight(page).evaluate((dialog) => {
+        return [document.documentElement, dialog, ...dialog.querySelectorAll(":not(input)")]
           .filter((el) => el.clientWidth > 1 && el.scrollWidth > el.clientWidth + 1)
           .map((el) => el.className);
       });

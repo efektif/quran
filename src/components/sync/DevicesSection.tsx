@@ -5,9 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import type { SyncedDevice } from "../../../vendor/@efektif/sync";
 import { requireSync } from "../../lib/syncClient";
 import { useSyncStore } from "../../lib/syncSettings";
+import { LocalSyncTime } from "./LocalSyncTime";
 import { ConfirmButton, ErrorText, secondaryButton, Section, useAction } from "./ui";
-
-const DATE_FORMAT = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium" });
 
 export function DevicesSection({ canRevoke }: { canRevoke: boolean }) {
   const [devices, setDevices] = useState<SyncedDevice[] | null>(null);
@@ -48,9 +47,13 @@ export function DevicesSection({ canRevoke }: { canRevoke: boolean }) {
               <span className="min-w-0">
                 <span className="block text-sm font-semibold break-words text-text">{name}</span>
                 <span className="block text-xs text-muted">
-                  {device.current
-                    ? "Perangkat ini"
-                    : `Ditambahkan ${DATE_FORMAT.format(device.createdAt)}`}
+                  {device.current ? (
+                    "Perangkat ini"
+                  ) : (
+                    <>
+                      Ditambahkan <LocalSyncTime timestamp={device.createdAt} />
+                    </>
+                  )}
                   {device.verified === false ? " · tidak dikenali, sebaiknya dicabut" : null}
                 </span>
               </span>

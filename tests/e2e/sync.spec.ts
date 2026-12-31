@@ -100,9 +100,15 @@ test("two devices pair by code, share bookmarks and one is revoked", async ({ br
   await expect(phone.getByRole("link", { name: "Buka Al-Faatiha ayat 1" })).toBeVisible();
 
   await laptop.getByRole("button", { name: "Sinkronkan sekarang" }).click();
-  await laptop.getByRole("button", { name: "Cabut akses Ponsel" }).click();
+  const revoke = laptop.getByRole("button", { name: "Cabut akses Ponsel" });
+  await revoke.click();
+  const cancel = laptop.getByRole("button", { name: "Batal", exact: true });
+  await expect(cancel).toBeFocused();
+  await cancel.press("Enter");
+  await expect(revoke).toBeFocused();
+  await revoke.press("Enter");
   await laptop.getByRole("button", { name: "Cabut", exact: true }).click();
-  await expect(laptop.getByRole("button", { name: "Cabut akses Ponsel" })).toBeHidden();
+  await expect(revoke).toBeHidden();
   await phone.goto("/sync/");
   await expect(phone.getByText("Akses dicabut")).toBeVisible();
   await phone.goto("/bookmarks/");

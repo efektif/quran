@@ -10,13 +10,13 @@ import { syncCodeMessage } from "../../lib/syncMessages";
 import { syncLabel, syncSettings, useSyncStore, type SyncCategory } from "../../lib/syncSettings";
 import { AccountSection } from "./AccountSection";
 import { DevicesSection } from "./DevicesSection";
+import { LocalSyncTime } from "./LocalSyncTime";
 import { PairingHost } from "./PairingHost";
 import { RecoveryPhraseSection } from "./RecoveryPhraseSection";
 import { RelaySection } from "./RelaySection";
 import { SendSection } from "./SendSection";
 import { ConfirmButton, ErrorText, secondaryButton, Section, useAction } from "./ui";
 
-const TIME_FORMAT = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" });
 const COUNT_FORMAT = new Intl.NumberFormat("id-ID");
 
 export function ActivePanel() {
@@ -59,9 +59,13 @@ function StatusSection() {
             {syncLabel(store)}
           </p>
           <p className="text-xs leading-5 text-muted">
-            {lastSyncedAt === null
-              ? "Belum pernah tersinkron"
-              : `Terakhir ${TIME_FORMAT.format(lastSyncedAt)}`}
+            {lastSyncedAt === null ? (
+              "Belum pernah tersinkron"
+            ) : (
+              <>
+                Terakhir <LocalSyncTime timestamp={lastSyncedAt} showTime />
+              </>
+            )}
             {pendingChanges > 0 ? ` · ${pendingChanges} perubahan menunggu` : null}
           </p>
         </div>

@@ -4,7 +4,7 @@ import { create, type StateCreator } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
 import { markAyahRead, startNextKhatam, type Khatams } from "./khatam";
-import { advanceByReading, type KhatamPlan } from "./khatamPlanner";
+import { advanceByReading, dayKey, type KhatamPlan } from "./khatamPlanner";
 import { cleanNote, MAX_TAGS_PER_AYAH, normalizeTags, type AyahTags, type Notes } from "./notes";
 import { safeLocalStorage, sanitizePersistedState } from "./persistedState";
 
@@ -248,6 +248,19 @@ export const useQuranStore = create<QuranState>()(
  * synced devices can move while someone is reading here.
  */
 export const useReaderPositionStore = create<{ surah: number; ayah: number } | null>(() => null);
+
+export function recordReaderPosition(surah: number, ayah: number, tracksKhatam: boolean): void {
+  const previous = useReaderPositionStore.getState();
+  const position = { surah, ayah };
+  const today = dayKey();
+  useReaderPositionStore.setState(position, true);
+
+  const { trackKhatamPlan, setLastViewed, logAyahRead } = useQuranStore.getState();
+  // Murajaah moves the feed back and forth without advancing the plan.
+  if (previous && tracksKhatam) trackKhatamPlan(previous, position, today);
+  setLastViewed(surah, ayah);
+  logAyahRead(surah, ayah, today);
+}
 
 /** Set once localStorage rehydration finishes; gates store-dependent UI. */
 export const useHydrationStore = create<{ hydrated: boolean }>(() => ({ hydrated: false }));

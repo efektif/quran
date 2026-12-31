@@ -53,8 +53,15 @@ test("notes and tags: write, filter, search, delete and restore", async ({ page 
   await open.click();
   await expect(text).toBeFocused();
 
+  await page.mouse.click(5, 5);
+  await expect(dialog).toBeHidden();
+  await expect(open).toBeFocused();
+  await open.press("Enter");
+
   // Escape returns focus and keeps the unsaved writing.
   await text.fill("<img src=x onerror=alert(1)> renungan pagi");
+  await page.mouse.click(5, 5);
+  await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(open).toBeFocused();

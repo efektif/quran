@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useMemo, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { SURAH_INDEX } from "../data/surah-index";
+import { onDialogBackdropClick } from "../lib/dialog";
 import { findOutOfRangeSurah } from "../lib/search";
 import { buildSpotlight, type SpotlightGroup, type SpotlightItem } from "../lib/spotlight";
 import { useQuranStore } from "../lib/store";
@@ -28,8 +29,15 @@ export function SpotlightPanel({
 }: SpotlightPanelProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const panelRef = useRef<HTMLDivElement>(null);
   const { index, failed, retry } = useSearchIndex();
+  const attach = useCallback(
+    (dialog: HTMLDialogElement | null) => {
+      if (!dialog) return;
+      if (!dialog.open) dialog.showModal();
+      return onDialogBackdropClick(dialog, onClose);
+    },
+    [onClose],
+  );
 
   const theme = useQuranStore((state) => state.theme);
   const readingMode = useQuranStore((state) => state.readingMode);
@@ -92,7 +100,7 @@ export function SpotlightPanel({
   // Keep Tab inside the panel. Options are reached with the arrow keys.
   const trapTab = (event: KeyboardEvent) => {
     if (event.key !== "Tab") return;
-    const focusable = panelRef.current?.querySelectorAll<HTMLElement>(
+    const focusable = event.currentTarget.querySelectorAll<HTMLElement>(
       "input, button:not([tabindex='-1'])",
     );
     if (!focusable?.length) return;
@@ -108,90 +116,83 @@ export function SpotlightPanel({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center px-3 pt-3 sm:px-4 sm:pt-[12dvh]">
-      <button
-        type="button"
-        aria-label="Tutup pencarian"
-        tabIndex={-1}
-        onClick={onClose}
-        className="absolute inset-0 bg-black/60"
-      />
-      <div
-        ref={panelRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Pencarian ayat"
-        onKeyDown={trapTab}
-        // Fixed height: sized to its results, the panel would move the footer on every query.
-        className="relative flex h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col overflow-hidden rounded-sm border-2 border-border bg-base sm:h-[min(76dvh,36rem)]"
-      >
-        <div className="flex shrink-0 items-center gap-2 border-b border-border px-4">
-          <span className="shrink-0 text-muted">
-            <SearchIcon />
-          </span>
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActiveIndex(0);
-            }}
-            onKeyDown={handleInputKey}
-            placeholder="Surah, 2:255, juz 30…"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="go"
-            aria-label="Cari ayat"
-            aria-expanded={items.length > 0}
-            aria-autocomplete="list"
-            aria-activedescendant={active ? optionId(active) : undefined}
-            aria-controls={LISTBOX_ID}
-            role="combobox"
-            className="h-12 w-full min-w-0 bg-transparent text-base text-text outline-none placeholder:text-muted"
-          />
-          <button
-            type="button"
-            onClick={onClose}
-            className="motion-fade -mr-2 min-h-11 shrink-0 rounded-sm px-2 text-sm font-medium text-muted hover:text-text"
-          >
-            Tutup
-          </button>
-        </div>
-
-        <SpotlightStatus
-          query={query.trim()}
-          count={items.length}
-          loading={index === null && !failed}
-          failed={failed}
-          onRetry={() => {
-            // The retry button disappears; keep the keyboard in the panel.
-            inputRef.current?.focus();
-            retry();
+    <dialog
+      ref={attach}
+      aria-label="Pencarian ayat"
+      onKeyDown={trapTab}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      // Fixed height keeps the footer in place as results change.
+      className="fixed inset-x-0 top-3 bottom-auto mx-auto h-[calc(100dvh-1.5rem)] max-h-none w-[calc(100%-1.5rem)] max-w-xl flex-col overflow-hidden rounded-sm border-2 border-border bg-base text-text open:flex sm:top-[12dvh] sm:h-[min(76dvh,36rem)] sm:w-[calc(100%-2rem)]"
+    >
+      <div className="flex shrink-0 items-center gap-2 border-b border-border px-4">
+        <span className="shrink-0 text-muted">
+          <SearchIcon />
+        </span>
+        <input
+          ref={inputRef}
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActiveIndex(0);
           }}
+          onKeyDown={handleInputKey}
+          placeholder="Surah, 2:255, juz 30…"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="go"
+          aria-label="Cari ayat"
+          aria-expanded={items.length > 0}
+          aria-autocomplete="list"
+          aria-activedescendant={active ? optionId(active) : undefined}
+          aria-controls={LISTBOX_ID}
+          role="combobox"
+          className="h-12 w-full min-w-0 bg-transparent text-base text-text outline-none placeholder:text-muted"
         />
-
-        <div
-          id={LISTBOX_ID}
-          role="listbox"
-          aria-label="Hasil pencarian"
-          hidden={items.length === 0}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2"
+        <button
+          type="button"
+          onClick={onClose}
+          className="motion-fade -mr-2 min-h-11 shrink-0 rounded-sm px-2 text-sm font-medium text-muted hover:text-text"
         >
-          {groups.map((group) => (
-            <SpotlightSection
-              key={group.id}
-              group={group}
-              activeItem={active}
-              onSelect={onSelect}
-              onActivate={(item) => setActiveIndex(items.indexOf(item))}
-            />
-          ))}
-        </div>
-
-        <SpotlightFooter />
+          Tutup
+        </button>
       </div>
-    </div>
+
+      <SpotlightStatus
+        query={query.trim()}
+        count={items.length}
+        loading={index === null && !failed}
+        failed={failed}
+        onRetry={() => {
+          // The retry button disappears; keep the keyboard in the panel.
+          inputRef.current?.focus();
+          retry();
+        }}
+      />
+
+      <div
+        id={LISTBOX_ID}
+        role="listbox"
+        aria-label="Hasil pencarian"
+        hidden={items.length === 0}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2"
+      >
+        {groups.map((group) => (
+          <SpotlightSection
+            key={group.id}
+            group={group}
+            activeItem={active}
+            onSelect={onSelect}
+            onActivate={(item) => setActiveIndex(items.indexOf(item))}
+          />
+        ))}
+      </div>
+
+      <SpotlightFooter />
+    </dialog>
   );
 }
 

@@ -6,5 +6,5 @@ export function shouldIgnoreShortcut(event: KeyboardEvent): boolean {
     if (target.isContentEditable) return true;
     if (target.closest("input, textarea, select, [role=tablist]")) return true;
   }
-  return document.querySelector("[aria-modal=true], dialog[open]") !== null;
+  return document.querySelector("dialog:modal") !== null;
 }

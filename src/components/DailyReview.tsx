@@ -143,23 +143,28 @@ type Loaded = ReviewAyahText | "loading" | "failed";
 
 /** Fetched as the card appears, so revealing it does not wait. */
 function useAyahText(surah: number, ayah: number) {
-  const [text, setText] = useState<Loaded>("loading");
   const [attempt, setAttempt] = useState(0);
+  const request = `${surah}:${ayah}:${attempt}`;
+  const [result, setResult] = useState<{
+    request: string;
+    text: ReviewAyahText | "failed";
+  } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    setText("loading");
     fetch(`/data/surah/${surah}.json`, { signal: controller.signal })
-      .then(async (response) => {
-        const data: unknown = response.ok ? await response.json() : null;
-        setText(readAyahText(data, ayah) ?? "failed");
+      .then((response): Promise<unknown> | null => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setResult({ request, text: readAyahText(data, ayah) ?? "failed" });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setText("failed");
+        if (!controller.signal.aborted) setResult({ request, text: "failed" });
       });
     return () => controller.abort();
-  }, [surah, ayah, attempt]);
+  }, [surah, ayah, request]);
 
+  const text: Loaded = result?.request === request ? result.text : "loading";
   return { text, retry: () => setAttempt((value) => value + 1) };
 }
 

@@ -1,7 +1,15 @@
 "use client";
 
-import { useCallback, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
 
+import { onDialogBackdropClick } from "../lib/dialog";
 import {
   MAX_TAGS_PER_AYAH,
   NOTE_MAX_LENGTH,
@@ -46,11 +54,13 @@ function save(surah: number, ayah: number, { text, tags, newTag, base }: NoteDra
   const store = useQuranStore.getState();
   if (text !== base.text) store.setNote(surah, ayah, text);
   const selected = normalizeTags([...tags, newTag]);
-  const added = selected.filter((tag) => !base.tags.includes(tag));
-  const removed = base.tags.filter((tag) => !selected.includes(tag));
-  if (added.length === 0 && removed.length === 0) return;
+  const original = new Set(base.tags);
+  const selectedTags = new Set(selected);
+  const added = selected.filter((tag) => !original.has(tag));
+  const removed = new Set(base.tags.filter((tag) => !selectedTags.has(tag)));
+  if (added.length === 0 && removed.size === 0) return;
   const current = store.tags[`${surah}:${ayah}`] ?? [];
-  store.setTags(surah, ayah, [...current.filter((tag) => !removed.includes(tag)), ...added]);
+  store.setTags(surah, ayah, [...current.filter((tag) => !removed.has(tag)), ...added]);
 }
 
 /** Bottom sheet on phones, dialog elsewhere. Text is only ever rendered as text. */
@@ -71,11 +81,19 @@ export function AyahNoteEditor({ surah, ayah, title, draft, onClosed }: AyahNote
     textRef.current?.focus();
   }, []);
 
+  const dirty = isDirty(value);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || dirty) return;
+    return onDialogBackdropClick(dialog, () => dialog.close());
+  }, [dirty]);
+
   const choices = normalizeTags([
     ...SUGGESTED_TAGS,
     ...Object.values(allTags).flat(),
     ...value.tags,
   ]);
+  const selectedTags = new Set(value.tags);
   const full = value.tags.length >= MAX_TAGS_PER_AYAH;
 
   const close = (keep: boolean) => {
@@ -93,7 +111,7 @@ export function AyahNoteEditor({ surah, ayah, title, draft, onClosed }: AyahNote
 
   const addTag = () => {
     const tag = normalizeTag(value.newTag);
-    if (tag === "" || (full && !value.tags.includes(tag))) return;
+    if (tag === "" || (full && !selectedTags.has(tag))) return;
     setValue((current) => ({
       ...current,
       newTag: "",
@@ -117,11 +135,7 @@ export function AyahNoteEditor({ surah, ayah, title, draft, onClosed }: AyahNote
     <dialog
       ref={attach}
       aria-labelledby="note-title"
-      onClose={() => onClosed(keepRef.current && isDirty(value) ? value : null)}
-      // Pointer-only extra, and never at the cost of unsaved writing.
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !isDirty(value)) close(false);
-      }}
+      onClose={() => onClosed(keepRef.current && dirty ? value : null)}
       className="popover-in mx-auto mt-auto mb-0 max-h-[90dvh] w-full max-w-full overflow-y-auto rounded-t-sm border border-border bg-base p-0 text-text sm:mb-auto sm:max-w-lg sm:rounded-sm"
     >
       <form onSubmit={submit} className="p-4 sm:p-5">
@@ -156,7 +170,7 @@ export function AyahNoteEditor({ surah, ayah, title, draft, onClosed }: AyahNote
           <legend className="label-caps">Tag</legend>
           <div className="mt-1.5 flex flex-wrap gap-2">
             {choices.map((tag) => {
-              const selected = value.tags.includes(tag);
+              const selected = selectedTags.has(tag);
               return (
                 <button
                   key={tag}

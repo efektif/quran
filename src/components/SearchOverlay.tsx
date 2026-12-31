@@ -26,9 +26,9 @@ export function SearchOverlay() {
   const pathname = usePathname();
 
   const show = useCallback(() => {
-    // Under a native modal dialog the panel would be visible but inert.
-    if (inputRef.current || document.querySelector("dialog[open]")) return;
-    returnFocusRef.current = document.activeElement as HTMLElement | null;
+    if (inputRef.current || document.querySelector("dialog:modal")) return;
+    const focused = document.activeElement;
+    returnFocusRef.current = focused instanceof HTMLElement ? focused : null;
     // Synchronous, so characters typed right after "/" are not lost and
     // phones open the keyboard.
     flushSync(() => {
@@ -60,8 +60,6 @@ export function SearchOverlay() {
       ) {
         event.preventDefault();
         show();
-      } else if (event.key === "Escape") {
-        close();
       }
     };
     window.addEventListener("keydown", handleKey);
@@ -146,7 +144,7 @@ export function SearchOverlay() {
           inputRef={inputRef}
           supportAvailable={isSupportAvailable(pathname)}
           onSelect={select}
-          onClose={() => close()}
+          onClose={close}
         />
       ) : null}
     </>

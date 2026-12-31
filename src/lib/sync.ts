@@ -205,48 +205,53 @@ export class QuranSync {
 
   /** Brings store and engine into agreement on this device. Works offline. */
   flush(): Promise<void> {
-    this.#flushing ??= this.#reconcile();
+    this.#flushing ??= Promise.resolve()
+      .then(() => this.#reconcile())
+      .catch((error: unknown) => {
+        this.#flushing = null;
+        throw error;
+      });
     return this.#flushing;
   }
 
-  async #reconcile(): Promise<void> {
-    await Promise.resolve();
-    try {
-      while (!this.#closed && this.engine.getState().status === "ready") {
-        this.#mergeNewCategories();
-        const { shadow } = this.#settings.get();
-        const local = this.#local();
-        const active = this.#agreedCategories();
-        const changes = active.flatMap((category) => changesSince(category, shadow, local));
-        if (changes.length > 0) {
-          for (const change of changes) await this.engine.enqueueChange(change);
-          this.#agree(active, local);
-          // A read queued late can lose to a newer one already in the vault: show that one.
-          if (active.includes("progress") && this.#outdated(local)) this.#remoteChanged = true;
-          continue;
-        }
-        // From here to the end nothing awaits, so no tap can slip in between.
-        if (!this.#remoteChanged) return;
-        this.#remoteChanged = false;
-        const remote = this.#remote(local);
-        // The plan and review schedule are merged, not replaced: a late write
-        // from another device must not lower them, and whatever the vault lacks
-        // is sent next round.
-        const vaultPlan = remote.progress.plan;
-        const plan = mergePlans(local.progress.plan ?? null, vaultPlan ?? null);
-        this.#store.setState(
-          toStore({ ...remote, progress: { ...remote.progress, plan } }, active),
-        );
-        if (active.includes("review")) {
-          this.#reviewStore.write(mergeReviewSchedules(local.review, remote.review));
-        }
-        // What was applied, not what the store holds now: a subscriber may have
-        // changed it already, and that still has to be sent.
-        this.#agree(active, remote);
+  #reconcile(): void | Promise<void> {
+    while (!this.#closed && this.engine.getState().status === "ready") {
+      this.#mergeNewCategories();
+      const { shadow } = this.#settings.get();
+      const local = this.#local();
+      const active = this.#agreedCategories();
+      const changes = active.flatMap((category) => changesSince(category, shadow, local));
+      if (changes.length > 0) {
+        // Each enqueue updates the same durable outbox. Stop on the first
+        // failed write so the unapplied changes can be retried in order.
+        return changes
+          .reduce<Promise<string | null>>(
+            (queued, change) => queued.then(() => this.engine.enqueueChange(change)),
+            Promise.resolve(null),
+          )
+          .then(() => {
+            this.#agree(active, local);
+            // A delayed read can lose to a newer one already in the vault.
+            if (active.includes("progress") && this.#outdated(local)) this.#remoteChanged = true;
+            return this.#reconcile();
+          });
       }
-    } finally {
-      this.#flushing = null;
+
+      // Applying remote changes and updating their shadow stay synchronous.
+      if (!this.#remoteChanged) break;
+      this.#remoteChanged = false;
+      const remote = this.#remote(local);
+      // A late write must preserve progress from each device. The next pass
+      // sends whatever the merged plan and review schedule add to the vault.
+      const plan = mergePlans(local.progress.plan ?? null, remote.progress.plan ?? null);
+      this.#store.setState(toStore({ ...remote, progress: { ...remote.progress, plan } }, active));
+      if (active.includes("review")) {
+        this.#reviewStore.write(mergeReviewSchedules(local.review, remote.review));
+      }
+      // A subscriber may have made another change while the store was updated.
+      this.#agree(active, remote);
     }
+    this.#flushing = null;
   }
 
   /**

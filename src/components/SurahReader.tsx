@@ -6,8 +6,12 @@ import { Suspense, useCallback, useEffect, useRef, type RefObject } from "react"
 
 import { useAudioPlayer } from "../lib/audio";
 import { BISMILLAH_TRANSLITERATION } from "../lib/constants";
-import { dayKey } from "../lib/khatamPlanner";
-import { useHasHydrated, useQuranStore, useReaderPositionStore } from "../lib/store";
+import {
+  recordReaderPosition,
+  useHasHydrated,
+  useQuranStore,
+  useReaderPositionStore,
+} from "../lib/store";
 import { shouldIgnoreShortcut } from "../lib/shortcuts";
 import { REVISIT_EVENT } from "../lib/openSearchOverlay";
 import { getInitialVerseIndex } from "../utils/reader";
@@ -251,32 +255,15 @@ function ReadingPositionTracker({
   tracksKhatam,
 }: ReadingPositionTrackerProps) {
   const readingMode = useQuranStore((state) => state.readingMode);
-  const setLastViewed = useQuranStore((state) => state.setLastViewed);
-  const logAyahRead = useQuranStore((state) => state.logAyahRead);
   const requestedAyah = Number(useSearchParams().get("ayat") ?? "1");
   const initialIndex = getInitialVerseIndex(requestedAyah, verseCount);
-
-  const markViewed = useCallback(
-    (ayahNumber: number) => {
-      const previous = useReaderPositionStore.getState();
-      useReaderPositionStore.setState({ surah: surahNumber, ayah: ayahNumber }, true);
-      // Murajaah moves the feed back and forth; none of that is plan progress.
-      if (previous && tracksKhatam()) {
-        const position = { surah: surahNumber, ayah: ayahNumber };
-        useQuranStore.getState().trackKhatamPlan(previous, position, dayKey());
-      }
-      setLastViewed(surahNumber, ayahNumber);
-      logAyahRead(surahNumber, ayahNumber, dayKey());
-    },
-    [surahNumber, setLastViewed, logAyahRead, tracksKhatam],
-  );
 
   // Requested ayah (deep link, resume, search). Declared before the
   // observer below, so the position is set and scrolled to before it starts.
   useEffect(() => {
     positionRef.current = initialIndex;
-    markViewed(initialIndex + 1);
-  }, [initialIndex, markViewed, positionRef]);
+    recordReaderPosition(surahNumber, initialIndex + 1, tracksKhatam());
+  }, [initialIndex, positionRef, surahNumber, tracksKhatam]);
 
   // Bring the position into view on load, on a new ?ayat= and on mode switch.
   useEffect(() => {
@@ -313,7 +300,8 @@ function ReadingPositionTracker({
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          const index = Number((entry.target as HTMLElement).dataset.index);
+          if (!(entry.target instanceof HTMLElement)) continue;
+          const index = Number(entry.target.dataset.index);
           if (entry.isIntersecting) visible.add(index);
           else visible.delete(index);
         }
@@ -321,7 +309,7 @@ function ReadingPositionTracker({
         const index = Math.min(...visible);
         positionRef.current = index;
         if (index >= verseCount) return;
-        markViewed(index + 1);
+        recordReaderPosition(surahNumber, index + 1, tracksKhatam());
       },
       pager
         ? { root: pagerRef.current, rootMargin: "-50% 0px -50% 0px" }
@@ -329,12 +317,13 @@ function ReadingPositionTracker({
     );
     document.querySelectorAll("[data-ayah-block]").forEach((node) => observer.observe(node));
     return () => observer.disconnect();
-  }, [readingMode, markViewed, pagerRef, positionRef, verseCount]);
+  }, [readingMode, pagerRef, positionRef, surahNumber, tracksKhatam, verseCount]);
 
   return null;
 }
 
 function ReadingModeToggle() {
+  const hydrated = useHasHydrated();
   const readingMode = useQuranStore((state) => state.readingMode);
   const setReadingMode = useQuranStore((state) => state.setReadingMode);
   return (
@@ -347,6 +336,7 @@ function ReadingModeToggle() {
         <button
           key={mode}
           type="button"
+          disabled={!hydrated}
           onClick={() => setReadingMode(mode)}
           aria-pressed={readingMode === mode}
           className={`motion-fade min-h-9 rounded-sm border px-3 text-sm font-semibold ${

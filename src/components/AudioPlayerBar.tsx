@@ -117,7 +117,7 @@ export function AudioPlayerBar({ audio, surah, docked = false }: AudioPlayerBarP
 
 /** Speed and Sleep Timer. The button keeps one size, whatever it shows. */
 function ListeningMenu({ audio }: { audio: AudioPlayer }) {
-  const { open, setOpen, buttonRef, panelRef } = usePopover<HTMLDivElement>("input:checked");
+  const { open, setOpen, buttonRef, panelRef } = usePopover("input:checked");
   const { speed, sleep } = audio;
   const timing = sleep.mode !== "off";
 
@@ -139,46 +139,42 @@ function ListeningMenu({ audio }: { audio: AudioPlayer }) {
       </button>
 
       {open ? (
-        <div
-          ref={panelRef}
-          role="dialog"
-          aria-label="Kecepatan dan timer tidur"
-          tabIndex={-1}
-          className={PANEL_CLASS}
-        >
-          <fieldset>
-            <legend className="label-caps">Kecepatan</legend>
-            <div className="mt-1 grid grid-cols-3 gap-1">
-              {PLAYBACK_SPEEDS.map((choice) => (
-                <Choice
-                  key={choice}
-                  name="audio-speed"
-                  checked={speed === choice}
-                  onChange={() => audio.setSpeed(choice)}
-                >
-                  {choice}×
-                </Choice>
-              ))}
-            </div>
-          </fieldset>
+        <dialog ref={panelRef} open aria-label="Kecepatan dan timer tidur" className={PANEL_CLASS}>
+          <div tabIndex={-1} className="p-3">
+            <fieldset>
+              <legend className="label-caps">Kecepatan</legend>
+              <div className="mt-1 grid grid-cols-3 gap-1">
+                {PLAYBACK_SPEEDS.map((choice) => (
+                  <Choice
+                    key={choice}
+                    name="audio-speed"
+                    checked={speed === choice}
+                    onChange={() => audio.setSpeed(choice)}
+                  >
+                    {choice}×
+                  </Choice>
+                ))}
+              </div>
+            </fieldset>
 
-          <fieldset className="mt-3">
-            <legend className="label-caps">Timer tidur</legend>
-            <div className="mt-1 grid grid-cols-3 gap-1">
-              {SLEEP_MODES.map((mode) => (
-                <Choice
-                  key={mode}
-                  name="sleep-timer"
-                  checked={sleep.mode === mode}
-                  onChange={() => audio.setSleep(mode)}
-                  className={mode === "end-of-ayah" ? "col-span-2" : ""}
-                >
-                  {SLEEP_LABELS[mode]}
-                </Choice>
-              ))}
-            </div>
-          </fieldset>
-        </div>
+            <fieldset className="mt-3">
+              <legend className="label-caps">Timer tidur</legend>
+              <div className="mt-1 grid grid-cols-3 gap-1">
+                {SLEEP_MODES.map((mode) => (
+                  <Choice
+                    key={mode}
+                    name="sleep-timer"
+                    checked={sleep.mode === mode}
+                    onChange={() => audio.setSleep(mode)}
+                    className={mode === "end-of-ayah" ? "col-span-2" : ""}
+                  >
+                    {SLEEP_LABELS[mode]}
+                  </Choice>
+                ))}
+              </div>
+            </fieldset>
+          </div>
+        </dialog>
       ) : null}
     </>
   );
@@ -237,16 +233,16 @@ function Choice({
 }
 
 const PANEL_CLASS =
-  "popover-in off-chrome absolute right-4 bottom-full mb-2 max-h-[calc(100dvh-var(--header-h)-6rem)] w-72 max-w-[calc(100%-2rem)] origin-bottom-right overflow-y-auto overscroll-contain rounded-sm border border-border bg-base p-3 text-text";
+  "popover-in off-chrome absolute top-auto right-4 bottom-full left-auto m-0 mb-2 max-h-[calc(100dvh-var(--header-h)-6rem)] w-72 max-w-[calc(100%-2rem)] origin-bottom-right overflow-y-auto overscroll-contain rounded-sm border border-border bg-base p-0 text-text";
 
 /**
  * A popover above the bar: focuses `initialFocus` on opening, closes on an
  * outside press or focus, and on Escape, which returns focus to its button.
  */
-function usePopover<Panel extends HTMLElement>(initialFocus: string) {
+function usePopover(initialFocus: string) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<Panel>(null);
+  const panelRef = useRef<HTMLDialogElement>(null);
 
   const close = () => {
     setOpen(false);
@@ -256,10 +252,15 @@ function usePopover<Panel extends HTMLElement>(initialFocus: string) {
   useEffect(() => {
     if (!open) return;
     panelRef.current?.querySelector<HTMLElement>(initialFocus)?.focus();
-    const outside = (target: EventTarget | null) =>
-      !panelRef.current?.contains(target as Node) && !buttonRef.current?.contains(target as Node);
     const onPointerOrFocus = (event: Event) => {
-      if (outside(event.target)) setOpen(false);
+      const target = event.target;
+      if (
+        target instanceof Node &&
+        !panelRef.current?.contains(target) &&
+        !buttonRef.current?.contains(target)
+      ) {
+        setOpen(false);
+      }
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -290,7 +291,7 @@ function MurajaahMenu({
   ayah: number;
   totalAyahs: number;
 }) {
-  const { open, setOpen, close, buttonRef, panelRef } = usePopover<HTMLFormElement>("select");
+  const { open, setOpen, close, buttonRef, panelRef } = usePopover("select");
   const [range, setRange] = useState({ start: 1, end: 1 });
   const [loops, setLoops] = useState<LoopCount>(3);
   const { repeat } = audio;
@@ -330,67 +331,62 @@ function MurajaahMenu({
       </button>
 
       {open ? (
-        <form
-          ref={panelRef}
-          onSubmit={submit}
-          role="dialog"
-          aria-label="Murajaah"
-          // Focusable, so a press on its own text does not move focus outside and close it.
-          tabIndex={-1}
-          className={PANEL_CLASS}
-        >
-          <p className="label-caps">Murajaah · Ulangi ayat</p>
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            <AyahSelect
-              label="Dari ayat"
-              value={range.start}
-              total={totalAyahs}
-              onChange={(start) => setRange({ start, end: Math.max(start, range.end) })}
-            />
-            <AyahSelect
-              label="Sampai ayat"
-              value={range.end}
-              total={totalAyahs}
-              onChange={(end) => setRange({ start: Math.min(end, range.start), end })}
-            />
-          </div>
-
-          <fieldset className="mt-3">
-            <legend className="text-xs text-muted">Jumlah putaran</legend>
-            <div className="mt-1 grid grid-cols-4 gap-1">
-              {LOOP_CHOICES.map((choice) => (
-                <Choice
-                  key={choice}
-                  name="murajaah-loops"
-                  checked={loops === choice}
-                  onChange={() => setLoops(choice)}
-                  label={choice === "infinite" ? "Terus-menerus" : `${choice} kali`}
-                >
-                  {choice === "infinite" ? "∞" : `${choice}×`}
-                </Choice>
-              ))}
+        <dialog ref={panelRef} open aria-label="Murajaah" className={PANEL_CLASS}>
+          {/* Focusable so pressing text in the panel keeps focus inside. */}
+          <form onSubmit={submit} tabIndex={-1} className="p-3">
+            <p className="label-caps">Murajaah · Ulangi ayat</p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <AyahSelect
+                label="Dari ayat"
+                value={range.start}
+                total={totalAyahs}
+                onChange={(start) => setRange({ start, end: Math.max(start, range.end) })}
+              />
+              <AyahSelect
+                label="Sampai ayat"
+                value={range.end}
+                total={totalAyahs}
+                onChange={(end) => setRange({ start: Math.min(end, range.start), end })}
+              />
             </div>
-          </fieldset>
 
-          <button
-            type="submit"
-            className="motion-fade mt-3 min-h-11 w-full rounded-sm border border-primary px-3 text-sm font-semibold text-primary hover:bg-surface"
-          >
-            Mulai murajaah
-          </button>
-          {repeat ? (
+            <fieldset className="mt-3">
+              <legend className="text-xs text-muted">Jumlah putaran</legend>
+              <div className="mt-1 grid grid-cols-4 gap-1">
+                {LOOP_CHOICES.map((choice) => (
+                  <Choice
+                    key={choice}
+                    name="murajaah-loops"
+                    checked={loops === choice}
+                    onChange={() => setLoops(choice)}
+                    label={choice === "infinite" ? "Terus-menerus" : `${choice} kali`}
+                  >
+                    {choice === "infinite" ? "∞" : `${choice}×`}
+                  </Choice>
+                ))}
+              </div>
+            </fieldset>
+
             <button
-              type="button"
-              onClick={() => {
-                audio.endRepeat();
-                close();
-              }}
-              className="motion-fade mt-1 min-h-11 w-full rounded-sm px-3 text-sm font-medium text-muted hover:text-text"
+              type="submit"
+              className="motion-fade mt-3 min-h-11 w-full rounded-sm border border-primary px-3 text-sm font-semibold text-primary hover:bg-surface"
             >
-              Akhiri murajaah
+              Mulai murajaah
             </button>
-          ) : null}
-        </form>
+            {repeat ? (
+              <button
+                type="button"
+                onClick={() => {
+                  audio.endRepeat();
+                  close();
+                }}
+                className="motion-fade mt-1 min-h-11 w-full rounded-sm px-3 text-sm font-medium text-muted hover:text-text"
+              >
+                Akhiri murajaah
+              </button>
+            ) : null}
+          </form>
+        </dialog>
       ) : null}
     </>
   );
